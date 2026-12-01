@@ -1,0 +1,426 @@
+mira ahora este chat es de un analistafuncional , softfar developer full stack y necesito que recopiles toda la imformacion ya que se hara una aplicacion para gestion de inventario en una panaderia pasteleria y bodega que tiene una tineda busca toda  la informacion como front end esquemas de backend cefectos etc
+
+Marco, ya preparé una primera base de análisis funcional y diseño full stack para la aplicación de inventario de la panadería, pastelería y bodega. Podemos usar este chat para desarrollar el proyecto desde los procesos del negocio hasta las pantallas, la base de datos, el backend y las pruebas.
+
+La decisión principal es esta: el sistema debe conectar lo que se compra, lo que se transforma al producir, lo que se vende y lo que se pierde. Esa relación determina si el inventario será confiable.
+
+Te dejé un documento editable de 23 páginas, con 26 requisitos funcionales, reglas de negocio, pantallas, esquema de datos, operaciones del backend, casos de prueba y 20 fuentes oficiales.
+
+Especificacion_Inventario_Panaderia_Pasteleria_Bodega.docx
+
+A continuación te explico las decisiones principales. Todo lo que depende de cómo trabaja la tienda está planteado como propuesta, porque todavía debemos confirmar sus procesos, equipos y sistema actual.
+1. Qué debe gestionar la aplicación
+
+El negocio combina dos operaciones:
+
+    Producción: ingredientes que se convierten en pan, tortas, empanadas, cremas u otros productos.
+    Reventa: mercadería que se compra y vende sin transformación, como bebidas, conservas o productos envasados.
+
+También puede haber preparaciones intermedias y envases que conviene controlar.
+Grupo	Ejemplos	Qué necesita registrar
+Materias primas	Harina, azúcar, huevos, mantequilla	Compras, cantidades, lotes y consumos
+Semielaborados	Masa, crema, bizcocho base	Producción y uso en otra preparación
+Productos terminados	Pan, tortas, empanadas	Cantidad producida, lote, venta y merma
+Mercadería de bodega	Bebidas, conservas, galletas	Recepción y salida por venta
+Envases	Bolsas, cajas, bases de torta	Existencias y consumo, si se controlan
+Servicios o cargos	Decoración adicional, reparto	Importe cobrado, sin inventario ficticio
+
+Un mismo producto puede tener varios usos. Los huevos, por ejemplo, pueden venderse al público y utilizarse en una receta. Por eso, el catálogo debería permitir atributos independientes como “se compra”, “se vende” y “se produce”.
+
+La documentación de ERPNext distingue movimientos de recepción, transferencia, consumo para fabricación y fabricación. Esa separación es una referencia útil para nuestro modelo.
+Ubicaciones dentro de la tienda
+
+Propongo evaluar ubicaciones como:
+
+    Almacén seco.
+    Refrigeración.
+    Área de producción.
+    Vitrina o mostrador.
+
+Solo deberían crearse las que aporten información útil. Mover harina del almacén al área de producción todavía no significa consumirla: sigue existiendo como harina hasta incorporarse a una preparación.
+2. Alcance recomendado para la primera versión
+
+La primera versión debería cubrir un ciclo completo de inventario.
+Módulo	Funciones principales	Prioridad
+Productos	Catálogo, categorías, unidades, presentaciones y códigos	Inicial
+Proveedores y recepción	Registrar lo recibido, costo, documento, lote y vencimiento	Inicial
+Inventario	Consultar existencia, reserva y disponibilidad	Inicial
+Movimientos	Explicar cada entrada, salida, traslado y ajuste	Inicial
+Recetas	Ingredientes, cantidades, rendimiento y versiones	Inicial si elaboran
+Producción	Consumos reales y productos obtenidos	Inicial si elaboran
+Salidas por venta	Registrar qué productos se vendieron	Inicial
+Mermas	Daño, vencimiento, pérdida y otras causas	Inicial
+Conteos	Comparar cantidades físicas con el sistema	Inicial
+Usuarios y auditoría	Permisos y responsables de operaciones	Inicial
+Informes y alertas	Faltantes, vencimientos, consumos y pérdidas	Inicial
+Pedidos de tortas	Especificaciones, entrega, anticipos y saldo	Según operación
+POS y caja propios	Venta rápida, cobros y cierre de turno	Según sistema actual
+Facturación electrónica	Emisión y seguimiento de comprobantes	Según necesidad
+Operación sin internet	Continuidad y sincronización	Según conectividad
+
+Capturar las ventas es indispensable; construir un POS completo depende del negocio. Si ya utilizan un sistema de ventas, conviene estudiar su integración o exportación antes de hacer que el vendedor registre todo dos veces.
+
+También se podría empezar con una importación o registro controlado al cierre. En ese caso, debemos reconocer su límite: durante el día, el stock mostrado sería estimado y no permitiría prevenir sobreventas en tiempo real.
+3. Cómo deben funcionar los movimientos
+Compra y recepción
+
+Una orden de compra representa lo solicitado. La recepción representa lo que realmente llegó y fue aceptado.
+
+El flujo propuesto es:
+
+    Seleccionar proveedor y documento.
+    Registrar artículos y presentaciones.
+    Indicar cantidades recibidas.
+    Capturar lotes y vencimientos cuando correspondan.
+    Registrar diferencias o productos rechazados.
+    Confirmar la entrada al inventario.
+
+Debe admitir entregas parciales y varios lotes del mismo producto. Si se confirma dos veces por un doble clic o un reintento, debe existir una sola entrada.
+Producción de pan
+
+La receta indica lo previsto; la orden de producción registra lo realizado. Las listas de materiales de ERPNext relacionan componentes, cantidades y producto obtenido, incluyendo preparaciones que pueden formar parte de otras.
+
+Nuestro flujo sería:
+
+    Seleccionar producto y versión de receta.
+    Indicar cantidad prevista.
+    Calcular ingredientes necesarios.
+    Reservarlos, si corresponde.
+    Registrar cantidades y lotes realmente consumidos.
+    Registrar unidades buenas obtenidas.
+    Cerrar diferencias y reservas pendientes.
+
+Ejemplo ilustrativo:
+Operación	Harina restante	Pan disponible
+Recibir dos sacos de 50 kg	100 kg	0
+Consumir 10 kg para una tanda	90 kg	0
+Obtener 190 panes buenos	90 kg	190
+Vender 120 panes	90 kg	70
+Descartar posteriormente 5 panes	90 kg	65
+
+Los demás ingredientes también tendrían sus consumos registrados.
+
+La venta descuenta pan terminado. La harina ya se descontó al producirlo. Repetir ese descuento al vender produciría un inventario incorrecto.
+
+Si se esperaban 200 panes y salieron 190 buenos, deben ingresar 190. Los diez previstos que no se obtuvieron no son unidades que hayan existido en el almacén.
+Tortas y porciones
+
+Si una torta se convierte en diez porciones:
+
+    Sale una torta entera.
+    Ingresan las porciones realmente obtenidas.
+    Se conserva la relación entre ambos lotes.
+    Se distribuye el costo según la regla acordada.
+
+No deben quedar disponibles simultáneamente la torta entera y todas sus porciones.
+Pedidos con adelanto
+
+Para una torta por encargo, separaría:
+
+    Estado del pedido.
+    Estado de preparación.
+    Estado de entrega.
+    Estado de pago.
+
+Un adelanto registra dinero recibido. No produce la torta ni consume ingredientes automáticamente.
+4. Frontend: pantallas y experiencia de uso
+
+El frontend es lo que utilizarán el dueño, el almacenero, el panadero y el cajero. Debe permitir trabajar rápido y explicar qué está ocurriendo.
+Pantallas principales
+Pantalla	Qué mostraría	Acciones
+Inicio	Faltantes, vencimientos y operaciones pendientes	Ir directamente al problema
+Productos	Nombre, SKU, categoría, unidad y presentaciones	Crear, editar, buscar y desactivar
+Existencias	Producto, ubicación, lote, físico, reservado y disponible	Filtrar y consultar movimientos
+Recepción	Proveedor, documento, cantidades, costos y lotes	Guardar borrador y confirmar
+Recetas	Ingredientes, cantidades y rendimiento	Crear una versión y calcular necesidades
+Producción	Plan, faltantes, consumo real y resultado	Reservar, consumir y completar
+Lotes	Procedencia, fechas, cantidades y estado	Consultar trazabilidad y bloquear
+Mermas	Producto, cantidad, lote y causa	Registrar pérdida
+Conteo físico	Cantidad contada y diferencia	Revisar y aprobar ajustes
+Venta rápida	Búsqueda, favoritos, carrito y total	Confirmar venta
+Pedidos	Especificación, entrega, adelanto y saldo	Preparar y entregar
+Informes	Stock, ventas, rendimiento y pérdidas	Consultar y exportar
+Distribución visual propuesta
+
+Para administración, usaría una barra lateral con Inicio, Inventario, Compras, Producción, Ventas e Informes.
+
+Para un POS en computadora:
+
+    Catálogo y buscador a la izquierda.
+    Carrito a la derecha.
+    Total y botón de cobro siempre visibles.
+    Favoritos grandes para productos sin código.
+    Entrada clara de cantidad o peso.
+
+En celular conviene alternar catálogo y carrito; comprimir toda la pantalla de escritorio haría más difícil usarla.
+
+En recepción, cada línea debería mostrar la conversión de manera explícita:
+
+2 sacos × 50 kg = 100 kg
+
+En producción, la pantalla debe comparar lo previsto con lo realmente consumido y obtenido. La receta puede precargar valores para que el encargado corrija las excepciones.
+Estados y mensajes
+
+Cada pantalla debe resolver: vacío, cargando, listo, error, enviando, confirmado y resultado incierto.
+
+Ejemplos de mensajes útiles:
+
+    “Quedan 3 unidades; intentas vender 5”.
+    “El lote está bloqueado; selecciona otro”.
+    “Código no registrado; busca el producto por nombre”.
+    “Esta recepción ya fue confirmada”.
+    “Verificando si la venta se guardó”.
+
+El último caso importa cuando se corta la conexión después de enviar una operación. La interfaz debe recuperar la operación original antes de intentar crear otra.
+
+También propondría navegación por teclado, foco visible y mensajes que no dependan solo del color. WCAG 2.2 ofrece criterios verificables para accesibilidad; para los controles frecuentes de venta, propondría botones de 44–48 píxeles como decisión de usabilidad.
+5. Tecnología y arquitectura recomendadas
+
+Mi propuesta inicial es Laravel + React con TypeScript + Inertia + PostgreSQL.
+
+La elección considera tu experiencia previa con PHP y permite trabajar en un único proyecto. Laravel ofrece oficialmente una base con React, TypeScript e Inertia.
+Componente	Tecnología propuesta	Responsabilidad
+Interfaz	React y TypeScript	Pantallas, formularios y estados
+Conexión entre interfaz y servidor	Inertia	Integrar React con rutas de Laravel
+Backend	Laravel	Permisos, validación y reglas
+Base de datos	PostgreSQL	Documentos, movimientos y transacciones
+Tareas en segundo plano	Worker y programador	Alertas, exportaciones e integraciones
+Adjuntos	Almacenamiento privado	Documentos y referencias de pedidos
+Operación	HTTPS, registros y respaldos	Seguridad y recuperación
+Esquema general
+Interfaz React y TypeScriptLaravel e InertiaInventario y comprasRecetas y producciónVentas y pedidosPostgreSQLTareas en segundo planoAlertas e integraciones
+
+Lo organizaría como monolito modular: una aplicación desplegable, con módulos separados internamente. Así podemos mantener las operaciones relacionadas dentro de una misma transacción.
+
+Con Inertia, la primera versión puede utilizar rutas y controladores de Laravel. Si más adelante necesitamos una aplicación móvil o una integración externa, podemos exponer una API sobre los mismos servicios de negocio.
+Alternativas que conviene evaluar
+
+Laravel con Livewire puede ser conveniente si se quiere concentrar más trabajo en PHP. Un backend en TypeScript también es viable si quien mantendrá el proyecto domina ese entorno.
+
+Otra decisión es desarrollar o adaptar un sistema existente. Odoo y ERPNext ofrecen patrones y funciones relevantes para inventario y producción. La comparación debería hacerse con una demostración de las mismas operaciones reales: recibir lotes, fabricar, vender, fraccionar, devolver y contar. La lista de funciones por sí sola no demuestra que encajen en la tienda.
+6. Esquema inicial de base de datos
+
+Este es un modelo lógico para orientar el desarrollo. Después de validar el negocio se convierte en tablas definitivas, migraciones e índices.
+Entidades	Qué almacenarían
+users, roles, permissions	Usuarios y permisos
+products	Catálogo y capacidades de cada producto
+units	Unidades y dimensiones compatibles
+product_presentations	Sacos, cajas, paquetes y equivalencias
+product_barcodes	Códigos asociados a productos o presentaciones
+locations	Ubicaciones físicas
+lots	Lotes, procedencia, fechas y bloqueo global
+suppliers, receipts, receipt_lines	Proveedores y recepciones
+inventory_documents, inventory_entries	Documentos y movimientos
+stock_positions	Saldos por producto, ubicación, lote y calidad
+reservations, reservation_allocations	Cantidades comprometidas
+recipes, recipe_versions, recipe_ingredients	Recetas e historial
+production_orders, production_inputs, production_outputs	Elaboraciones y resultados reales
+sales, sale_lines, sale_allocations	Ventas y lotes entregados
+payments, payment_allocations	Cobros, anticipos y devoluciones
+stock_counts, stock_count_lines	Conteos y diferencias
+audit_events, idempotency_keys	Historial y control de reintentos
+La posición de inventario
+
+Una posición representa esta combinación:
+
+Producto + ubicación + lote + condición de calidad
+
+Por ejemplo:
+
+    Harina.
+    Almacén seco.
+    Lote H-001.
+    Apta.
+    Existencia: 30 kg.
+    Reserva: 8 kg.
+    Disponible: 22 kg.
+
+Para calcular disponibilidad, se suman las existencias aptas y vigentes y se descuentan sus reservas. Si las posiciones bloqueadas ya fueron excluidas, no deben restarse otra vez.
+Historial y saldos
+
+Propongo que los movimientos sean el historial autoritativo. La tabla de saldos permite consultar rápidamente, pero debe actualizarse junto con los movimientos y poder conciliarse con ellos.
+
+También hacen falta restricciones para impedir, por ejemplo:
+
+    Asociar el lote de un producto a otro.
+    Crear dos posiciones equivalentes.
+    Reservar más de lo existente.
+    Eliminar productos con historia.
+    Utilizar conversiones incompatibles.
+
+PostgreSQL proporciona claves, restricciones únicas y relaciones para parte de estas garantías; las reglas que atraviesan varias tablas también necesitan operaciones transaccionales bien diseñadas.
+
+Para cantidades, costos e importes utilizaría decimales con precisión definida. PostgreSQL documenta numeric como tipo exacto apropiado cuando se necesita conservar exactitud.
+7. Backend: operaciones y protección de datos
+
+El backend debe decidir si una operación es válida y registrar todos sus efectos de forma consistente.
+Operaciones principales
+Operación	Ruta orientativa
+Consultar existencias	GET /inventory
+Crear recepción	POST /receipts
+Confirmar recepción	POST /receipts/{id}/post
+Reservar ingredientes	POST /production-orders/{id}/reserve
+Registrar consumo	POST /production-orders/{id}/consume
+Completar producción	POST /production-orders/{id}/complete
+Confirmar venta	POST /sales/{id}/confirm
+Registrar devolución	POST /sales/{id}/returns
+Confirmar ajuste de conteo	POST /stock-counts/{id}/post
+
+Son contratos propuestos. Una API externa podría publicar equivalentes bajo /api/v1.
+Dos cajas vendiendo al mismo tiempo
+
+Imagina que quedan cinco panes y dos cajeros intentan vender cuatro cada uno.
+
+La primera operación confirmada deja uno. La segunda debe volver a comprobar disponibilidad y recibir un conflicto. No puede confirmar basándose en el cinco que vio anteriormente.
+
+Para eso se utilizan transacciones y bloqueos de las filas pertinentes. PostgreSQL documenta mecanismos como SELECT FOR UPDATE para controlar modificaciones concurrentes.
+Evitar operaciones duplicadas
+
+Cada confirmación necesita una identidad estable. Si se repite la misma petición, el servidor devuelve el resultado original. A esto se le llama idempotencia.
+
+Debe proteger:
+
+    Recepciones.
+    Ventas.
+    Consumos.
+    Producciones terminadas.
+    Ajustes.
+    Cobros internos asociados.
+
+Además, dos identificadores distintos tampoco deben poder confirmar dos veces el mismo documento.
+
+El servidor debe recalcular precios y totales, comprobar permisos y verificar stock. La interfaz no es una fuente confiable para decidir esos valores.
+8. Reglas especiales que conviene cerrar desde el inicio
+Lotes y vencimientos
+
+Para perecibles, propongo FEFO: utilizar primero el lote apto con fecha de retiro o vencimiento más cercana. Odoo documenta esta selección por fechas.
+
+La fecha de un producto envasado debe capturarse desde su información real. La vida útil de una preparación propia necesita una política validada para ese producto y sus condiciones de conservación.
+Reservas
+
+Reservar no consume.
+
+Si hay diez kilos y se reservan tres:
+
+    Existencia: diez.
+    Reserva: tres.
+    Disponible: siete.
+
+Cuando se consumen esos tres kilos, deben disminuir tanto la existencia como la reserva utilizada. Mantener la reserva después del consumo reduciría dos veces la disponibilidad.
+
+Si un conteo encuentra menos producto del reservado, la corrección debe resolver las reservas afectadas y señalar los pedidos con faltantes.
+Merma y devoluciones
+
+Conviene separar daño, vencimiento, pérdida de proceso, consumo interno, muestra y donación.
+
+Una devolución de dinero no implica regreso físico. Y un alimento que regresa físicamente debe evaluarse antes de volver a estar disponible.
+
+Una tanda ya mezclada tampoco puede cancelarse recreando ingredientes inexistentes.
+Unidades y códigos
+
+El factor de una caja o saco pertenece a una presentación concreta. No debe existir una regla universal de que “una caja” siempre contiene la misma cantidad.
+
+Además, un código comercial puede identificar el producto sin identificar lote y vencimiento. GS1 distingue esos atributos; la aplicación debe permitir capturarlos por separado cuando sea necesario.
+Trazabilidad
+
+Deberíamos poder seguir la relación entre proveedor, lote recibido, producción y salidas afectadas. La FAO describe la trazabilidad y el retiro como herramientas para seguir alimentos y localizar productos afectados. En ventas anónimas, el sistema tendrá límites para identificar al comprador final.
+9. Costos e informes
+
+Propongo separar claramente cantidades, valoración y resultados comerciales.
+
+FEFO decide qué lote se utiliza. El método de costo decide cuánto vale la salida. Son decisiones distintas.
+
+Como punto de partida gerencial, puede evaluarse un promedio móvil por producto para la tienda, conservando el detalle físico por lotes y ubicaciones. La política final debe acordarse con quien lleva la contabilidad.
+
+Los informes más útiles serían:
+Informe	Pregunta que responde
+Existencias	¿Cuánto hay y dónde?
+Disponibilidad	¿Cuánto puedo vender o utilizar?
+Próximos vencimientos	¿Qué requiere atención primero?
+Consumo de insumos	¿Cuánto se utilizó en producción?
+Rendimiento	¿Cuánto se obtuvo frente a lo previsto?
+Merma por causa	¿Qué se pierde y por qué?
+Costo por producto	¿Cuánto cuesta lo producido o vendido?
+Margen bruto	¿Qué queda después del costo de venta?
+Exactitud de inventario	¿Qué tan bien coincide con el conteo?
+
+Ejemplo ilustrativo: una tanda cuesta S/ 38 y produce 190 panes buenos. El costo asignado es S/ 0,20 por pan. Si se venden 120 a S/ 0,50, el ingreso sería S/ 60 y el costo de esos panes S/ 24.
+
+La diferencia de S/ 36 todavía no representa utilidad neta si faltan alquiler, salarios u otros gastos.
+10. Defectos que deben probarse
+
+La especificación incluye casos de aceptación para evitar errores que afectan directamente al negocio.
+Situación	Resultado esperado
+Doble clic al confirmar	Una sola operación
+Corte de conexión después de enviar	Recuperar la operación original
+Dos cajas compitiendo por stock	No vender más de lo disponible
+Lote bloqueado mientras alguien vende	Revalidar y rechazar su utilización
+Cambio de receta	Conservar producciones anteriores
+Tanda fallida	Registrar el resultado sin devolver ingredientes ficticios
+Torta fraccionada	Evitar doble disponibilidad
+Reembolso sin producto devuelto	No aumentar inventario
+Conteo durante movimientos	Respetar un corte o conciliación
+Corrección del medio de pago	No modificar stock
+Importación repetida	No duplicar existencias
+Restauración de respaldo	Recuperar información utilizable
+
+También debemos probar tareas con las personas y equipos reales. Un sistema puede ser correcto técnicamente y resultar incómodo si obliga a registrar demasiados datos durante la atención.
+11. Internet, equipos y seguridad
+Continuidad de operación
+
+Hay tres caminos que debemos comparar:
+Modelo	Qué implica
+Aplicación central conectada	Las operaciones necesitan confirmación del servidor
+Servidor dentro de la tienda	Puede funcionar por la red local cuando cae internet
+POS con operación desconectada	Requiere sincronización, control de duplicados y resolución de conflictos
+
+Instalar una PWA no resuelve por sí solo las ventas desconectadas. Dos cajas sin comunicación no comparten disponibilidad actualizada.
+
+Incluso si la primera versión requiere conexión, debe existir un procedimiento de contingencia para registrar y conciliar operaciones.
+Lector, balanza e impresora
+
+Propondría empezar con un lector que funcione como teclado y mantener búsqueda manual. Para la balanza, podemos permitir peso manual mientras se verifica el modelo y protocolo.
+
+La lectura por cámara mediante BarcodeDetector y la conexión mediante Web Serial tienen limitaciones de compatibilidad. Hay que comprobar los navegadores y dispositivos antes de comprometer esas integraciones.
+
+La impresora también requiere prueba real: modelo, conexión, papel, corte y cajón. Reimprimir un ticket debe reutilizar la venta existente.
+Seguridad y recuperación
+
+Cada trabajador necesita identidad propia, aunque comparta computadora. Los permisos deben comprobarse en el servidor en cada solicitud; ocultar un botón no constituye autorización.
+
+Añadiría HTTPS, sesiones seguras, validación de entradas, adjuntos privados, auditoría y acceso restringido a costos y exportaciones.
+
+Los respaldos deben probarse mediante restauración. Su frecuencia depende de cuánto registro puede perder el negocio y cuánto tiempo puede detenerse. PostgreSQL documenta recuperación a un instante mediante respaldo base y archivo WAL, si el proyecto necesita ese nivel de recuperación.
+12. Si la tienda está en Perú
+
+Hay tres áreas que deben validarse:
+
+Sanidad. La NTS 088 sobre panificación, galletería y pastelería fue aprobada mediante la RM 1020-2010/MINSA y modificada mediante la RM 225-2016/MINSA. Los registros del sistema pueden apoyar el control de procedencia y fechas, pero la aplicación por sí sola no acredita cumplimiento sanitario.
+
+Comprobantes. SUNAT dispone de mecanismos de emisión electrónica, incluido SEE-SOL. Debemos confirmar el sistema actual y la necesidad de integración; imprimir un ticket interno no lo convierte automáticamente en comprobante tributario.
+
+Datos personales. Si se guardan teléfonos, direcciones o datos de trabajadores, hay que definir finalidad, acceso y conservación. La ANPD informa que el nuevo reglamento de la Ley 29733 entró en vigor el 31 de marzo de 2025.
+13. Cómo llevaría el proyecto a desarrollo
+
+El orden propuesto es:
+
+    Relevar la operación: observar cómo compran, producen, venden y cuentan.
+    Cerrar requisitos: acordar reglas, prioridades y responsables.
+    Prototipar: probar recepción, producción y venta con pantallas navegables.
+    Construir el inventario: catálogo, unidades, lotes, movimientos y saldos.
+    Incorporar operaciones: producción, salidas de venta, mermas y conteos.
+    Hacer un piloto: reproducir una jornada con operaciones representativas.
+    Poner en marcha: cargar existencias verificadas, capacitar y definir soporte.
+
+El presupuesto debe incluir carga de datos, capacitación, infraestructura, hardware, integraciones y mantenimiento. La operación sin internet y la facturación pueden cambiar bastante el esfuerzo.
+Lo que necesito conocer de la tienda
+
+Para convertir esta base en el diseño concreto, respóndeme primero estas cinco cosas:
+
+    ¿Cómo se llama el negocio y en qué país funciona?
+    ¿El pan y las tortas se elaboran allí, se compran a terceros o hacen ambas cosas?
+    ¿Actualmente trabajan con cuaderno, Excel o algún sistema de ventas y facturación?
+    ¿Cuántas personas y cajas utilizarían la aplicación, y qué equipos tienen?
+    ¿Venden por peso, manejan tortas por pedido y necesitan seguir vendiendo cuando se cae internet?
+
+Con esas respuestas podremos fijar el alcance de la primera versión y dibujar las pantallas sobre operaciones reales de la tienda.
