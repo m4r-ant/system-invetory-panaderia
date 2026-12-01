@@ -22,7 +22,7 @@ npm run build
 Estas verificaciones están pendientes de ejecución; no hay lockfile aún. Resolver cualquier error antes de usar datos reales.
 
 ## Páginas
-Dueño: /admin, /admin/inventario, /admin/recepcion, /admin/produccion, /admin/ventas, /admin/historial, /admin/alertas, /admin/reportes. Producción: /panaderia, /pasteleria, /ayudante y sus subrutas consumo/registro/historial. Ventas: /ventas e historial. Catálogo, usuarios y conciliación: páginas informativas pendientes de edición. Cada rol tiene acceso a su espacio y API autorizada.
+Dueño: /admin, /admin/inventario, /admin/recepcion, /admin/produccion, /admin/ventas, /admin/historial, /admin/alertas, /admin/reportes. Producción: /panaderia, /pasteleria, /ayudante y sus subrutas consumo/registro/historial. Ventas: /ventas e historial. Catálogo, usuarios y conciliación: alta de productos, precios, alta/estado de cuentas y conteo físico aprobado por dueño; funciones avanzadas pendientes. Cada rol tiene acceso a su espacio y API autorizada.
 
 ## Documentación
 - [Documento integral de análisis y diseño](docs/07-documento-analisis-diseno.md)

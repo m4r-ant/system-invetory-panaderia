@@ -84,3 +84,10 @@ CREATE TABLE IF NOT EXISTS audit_events (
  id uuid PRIMARY KEY DEFAULT gen_random_uuid(), actor_id uuid NOT NULL REFERENCES users(id),
  action text NOT NULL, entity_id uuid, metadata jsonb NOT NULL DEFAULT '{}', created_at timestamptz NOT NULL DEFAULT now()
 );
+
+CREATE TABLE IF NOT EXISTS stock_counts (
+ id uuid PRIMARY KEY DEFAULT gen_random_uuid(), product_id uuid NOT NULL REFERENCES products(id),
+ actor_id uuid NOT NULL REFERENCES users(id), counted integer NOT NULL CHECK(counted>=0),
+ ledger_before bigint NOT NULL, expected_version bigint NOT NULL, reason text NOT NULL,
+ movement_id uuid UNIQUE REFERENCES inventory_movements(id), created_at timestamptz NOT NULL DEFAULT now()
+);

@@ -41,7 +41,9 @@ export async function atomic<T>(u:User,key:string|null,payload:unknown,work:(c:P
 }
 type Product={id:string;name:string;kind:string;areas:string[];sellable:boolean;active:boolean;min_stock:number;quantity:string;confidence:string;cents:number|null};
 async function lockProducts(c:PoolClient,lines:Line[]){
- const r=await c.query('SELECT p.*,b.quantity,b.confidence,(SELECT cents FROM product_prices WHERE product_id=p.id AND effective_to IS NULL) AS cents FROM products p JOIN stock_balances b ON b.product_id=p.id WHERE p.id=ANY($1::uuid[]) ORDER BY p.id FOR UPDATE OF p,b',[lines.map(l=>l.productId)]);
+ const r=await c.query('SELECT p.*,b.quantity,b.confidence FROM products p JOIN stock_balances b ON b.product_id=p.id WHERE p.id=ANY($1::uuid[]) ORDER BY p.id FOR UPDATE OF p,b',[lines.map(l=>l.productId)]);
+ const prices=await c.query('SELECT product_id,cents FROM product_prices WHERE product_id=ANY($1::uuid[]) AND effective_to IS NULL',[lines.map(l=>l.productId)]);
+ const priceMap=new Map(prices.rows.map(p=>[p.product_id,p.cents])); for(const p of r.rows)p.cents=priceMap.get(p.id)??null;
  if(r.rows.length!==lines.length)fail(404,'PRODUCT_NOT_FOUND','Producto no encontrado.');
  return new Map<string,Product>(r.rows.map(p=>[p.id,p]));
 }

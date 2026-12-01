@@ -3,6 +3,7 @@ import {db} from '@/lib/db';
 import {session,login,logout,home} from '@/lib/auth';
 import {DomainError,fail,assert,atomic,inventory,sell,plan,reportProduction,isOwner,production} from '@/lib/operations';
 import {localDate} from '@/lib/rules.mjs';
+import {createProduct,changePrice,countStock,createUser,setUserStatus} from '@/lib/admin';
 export const runtime='nodejs';
 export const dynamic='force-dynamic';
 type Context={params:Promise<{path:string[]}>};
@@ -20,8 +21,14 @@ export async function POST(req:NextRequest,ctx:Context){
    const u=await login(b.username.trim().toLowerCase(),b.password);if(!u)return json({message:'Credenciales inválidas.'},401);return json({user:u,home:home(u.role)});}
   const u=await session();if(!u)return json({message:'Inicia sesión.'},401);
   if(path==='auth/logout'){await logout();return json({ok:true});}
+  // Credentials are never included in the idempotency record or browser pending storage.
+  if(path==='users')return json(await createUser(u,b),201);
+  if(/^users\/[^/]+\/status$/.test(path))return json(await setUserStatus(u,path.split('/')[1],b));
   const key=req.headers.get('idempotency-key');
   const result=await atomic(u,key,{path,body:b},async c=>{
+   if(path==='products')return createProduct(c,u,b);
+   if(/^products\/[^/]+\/prices$/.test(path))return changePrice(c,u,path.split('/')[1],b);
+   if(path==='stock-counts')return countStock(c,u,b);
    if(path==='inventory/receipts')return inventory(c,u,'receipt',b);
    if(path==='inventory/depletions')return inventory(c,u,'depletion',b);
    if(path==='sales')return sell(c,u,b);
@@ -37,8 +44,10 @@ export async function GET(req:NextRequest,ctx:Context){
   const u=await session();if(!u)return json({message:'Inicia sesión.'},401);
   const path=(await ctx.params).path.join('/');
   if(path==='me')return json(u);
+  if(path==='users'){isOwner(u);const q=await db.query('SELECT id,username,display_name,role,areas,active FROM users ORDER BY display_name');return json(q.rows);}
+  if(path==='stock-counts'){isOwner(u);const q=await db.query('SELECT c.id,p.name,c.counted,c.ledger_before,c.reason,c.created_at FROM stock_counts c JOIN products p ON p.id=c.product_id ORDER BY c.created_at DESC LIMIT 100');return json(q.rows);}
   if(path==='products'){
-   const q=await db.query("SELECT p.id,p.sku,p.name,p.kind,p.unit,p.min_stock,p.sellable,b.quantity,b.confidence,pr.cents FROM products p JOIN stock_balances b ON b.product_id=p.id LEFT JOIN product_prices pr ON pr.product_id=p.id AND pr.effective_to IS NULL WHERE p.active AND ($1 OR p.areas && $2::text[]) AND ($3=false OR p.sellable) ORDER BY p.name",[u.role==='owner',u.areas,u.role==='seller']);
+   const q=await db.query("SELECT p.id,p.sku,p.name,p.kind,p.unit,p.min_stock,p.sellable,b.quantity,b.confidence,b.version,pr.cents FROM products p JOIN stock_balances b ON b.product_id=p.id LEFT JOIN product_prices pr ON pr.product_id=p.id AND pr.effective_to IS NULL WHERE p.active AND ($1 OR p.areas && $2::text[]) AND ($3=false OR p.sellable) ORDER BY p.name",[u.role==='owner',u.areas,u.role==='seller']);
    return json(q.rows);
   }
   if(path==='production/plans'){

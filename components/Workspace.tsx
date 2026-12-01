@@ -3,7 +3,8 @@ import {useEffect,useState,useMemo,useCallback,type ReactNode} from 'react';
 import Link from 'next/link';
 import {Package,LayoutDashboard,ShoppingCart,ClipboardList,Truck,History,Bell,ChartNoAxesCombined,LogOut,Menu,Search,Plus,Minus,AlertTriangle,CheckCircle,Users,Settings,ClipboardCheck} from 'lucide-react';
 import type {User} from '@/lib/auth';
-type Product={id:string;sku:string;name:string;kind:'ingredient'|'finished'|'merchandise';unit:string;min_stock:number;sellable:boolean;quantity:string;confidence:string;cents:number|null};
+import AdminTools from './AdminTools';
+type Product={id:string;sku:string;name:string;kind:'ingredient'|'finished'|'merchandise';unit:string;min_stock:number;sellable:boolean;quantity:string;confidence:string;version:string;cents:number|null};
 type Plan={id:string;product_id:string;name:string;target:number;shift:string;date:string;actual:string|null};
 type Move={id:string;type:string;occurred_at:string;display_name:string;name:string;delta:number;unit:string};
 type Summary={cents:string;sales:number;trend:{day:string;cents:string}[];alerts:{name:string;quantity:string;min_stock:number}[];discrepancies:number;production:{actual:string|null;records:number}};
@@ -70,6 +71,6 @@ export default function Workspace({user,root,section}:{user:User;root:string;sec
  {!owner&&!seller&&section==='inicio'&&<>{planList()}<div className="quick-links"><Link className="primary" href={root+'/consumo'}>Registrar insumo agotado</Link><Link className="secondary" href={root+'/registro'}>Registrar producción (opcional)</Link></div></>}
  {!owner&&!seller&&section==='registro'&&productionForm(false)}
  {section==='historial'&&history()}
- {owner&&['catalogo','usuarios','conciliacion'].includes(section)&&<Panel title={title} sub="Módulo documentado; todavía no habilitado para edición.">{section==='catalogo'?stockTable():<p className="empty">Pendiente de implementación y pruebas de autorización.</p>}</Panel>}
+ {owner&&['catalogo','usuarios','conciliacion'].includes(section)&&<AdminTools section={section} products={products} userId={user.id} busy={busy||!!pending} send={send} reload={reload}/>}
  </>}</div></main></div>;
 }

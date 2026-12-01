@@ -8,3 +8,5 @@ test('elaborado con déficit documental',()=>assert.deepEqual(nextStock('finishe
 test('producción no prueba saldo físico',()=>assert.deepEqual(nextStock('finished','production',-2,5),{quantity:3,confidence:'uncertain'}));
 test('umbral incluye igualdad y no afirma faltante de elaborado incierto',()=>{assert.equal(lowStock('ingredient',3,3),true);assert.equal(lowStock('finished',0,3),false);});
 test('fecha Lima antes de medianoche local',()=>assert.equal(localDate(new Date('2026-12-02T02:00:00Z')),'2026-12-01'));
+
+test('producción parcial reduce déficit sin inventar saldo',()=>assert.deepEqual(nextStock('finished','production',-120,50),{quantity:-70,confidence:'uncertain'}));
