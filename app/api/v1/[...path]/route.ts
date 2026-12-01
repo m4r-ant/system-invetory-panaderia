@@ -9,7 +9,7 @@ export const dynamic='force-dynamic';
 type Context={params:Promise<{path:string[]}>};
 const json=(x:unknown,status=200)=>NextResponse.json(x,{status,headers:{'Cache-Control':'no-store'}});
 function error(e:unknown){if(e instanceof DomainError)return json({code:e.code,message:e.message},e.status);console.error('API operation failed',e instanceof Error?e.name:'Unknown');return json({code:'INTERNAL',message:'No se pudo completar. Verifica la conexión.'},500);}
-function origin(req:NextRequest){const expected=process.env.APP_ORIGIN??req.nextUrl.origin;if(req.headers.get('origin')!==expected)fail(403,'ORIGIN','Origen no autorizado.');}
+function origin(req:NextRequest){if(process.env.NODE_ENV==='production'&&!process.env.APP_ORIGIN)fail(500,'CONFIG','APP_ORIGIN debe configurarse.');const expected=process.env.APP_ORIGIN??req.nextUrl.origin;if(req.headers.get('origin')!==expected)fail(403,'ORIGIN','Origen no autorizado.');}
 export async function POST(req:NextRequest,ctx:Context){
  try{
   origin(req);const path=(await ctx.params).path.join('/');
@@ -18,7 +18,10 @@ export async function POST(req:NextRequest,ctx:Context){
   let b:any;try{b=JSON.parse(raw||'{}');}catch{fail(400,'INVALID','JSON inválido.');}
   assert(b&&typeof b==='object'&&!Array.isArray(b),'Solicitud inválida.');
   if(path==='auth/login'){assert(typeof b.username==='string'&&b.username.length<=100&&typeof b.password==='string'&&b.password.length<=200,'Credenciales inválidas.');
-   const u=await login(b.username.trim().toLowerCase(),b.password);if(!u)return json({message:'Credenciales inválidas.'},401);return json({user:u,home:home(u.role)});}
+   const username=b.username.trim().toLowerCase();
+   const tries=await db.query("INSERT INTO login_attempts(username_key,attempts,window_start) VALUES(encode(sha256(convert_to($1,'UTF8')),'hex'),1,now()) ON CONFLICT(username_key) DO UPDATE SET attempts=CASE WHEN login_attempts.window_start<now()-interval '15 minutes' THEN 1 ELSE LEAST(login_attempts.attempts+1,1000) END,window_start=CASE WHEN login_attempts.window_start<now()-interval '15 minutes' THEN now() ELSE login_attempts.window_start END RETURNING attempts",[username]);
+   if(tries.rows[0].attempts>10)fail(429,'RATE_LIMIT','Demasiados intentos. Intenta nuevamente más tarde.');
+   const u=await login(username,b.password);if(!u)return json({message:'Credenciales inválidas.'},401);await db.query("DELETE FROM login_attempts WHERE username_key=encode(sha256(convert_to($1,'UTF8')),'hex')",[username]);return json({user:u,home:home(u.role)});}
   const u=await session();if(!u)return json({message:'Inicia sesión.'},401);
   if(path==='auth/logout'){await logout();return json({ok:true});}
   // Credentials are never included in the idempotency record or browser pending storage.
@@ -47,7 +50,7 @@ export async function GET(req:NextRequest,ctx:Context){
   if(path==='users'){isOwner(u);const q=await db.query('SELECT id,username,display_name,role,areas,active FROM users ORDER BY display_name');return json(q.rows);}
   if(path==='stock-counts'){isOwner(u);const q=await db.query('SELECT c.id,p.name,c.counted,c.ledger_before,c.reason,c.created_at FROM stock_counts c JOIN products p ON p.id=c.product_id ORDER BY c.created_at DESC LIMIT 100');return json(q.rows);}
   if(path==='products'){
-   const q=await db.query("SELECT p.id,p.sku,p.name,p.kind,p.unit,p.min_stock,p.sellable,b.quantity,b.confidence,b.version,pr.cents FROM products p JOIN stock_balances b ON b.product_id=p.id LEFT JOIN product_prices pr ON pr.product_id=p.id AND pr.effective_to IS NULL WHERE p.active AND ($1 OR p.areas && $2::text[]) AND ($3=false OR p.sellable) ORDER BY p.name",[u.role==='owner',u.areas,u.role==='seller']);
+   const q=await db.query("SELECT p.id,p.sku,p.name,p.kind,p.unit,p.min_stock,p.sellable,b.quantity,b.confidence,b.version,pr.cents,(SELECT max(c.created_at) FROM stock_counts c WHERE c.product_id=p.id) AS last_count_at FROM products p JOIN stock_balances b ON b.product_id=p.id LEFT JOIN product_prices pr ON pr.product_id=p.id AND pr.effective_to IS NULL WHERE p.active AND ($1 OR p.areas && $2::text[]) AND ($3=false OR p.sellable) ORDER BY p.name",[u.role==='owner',u.areas,u.role==='seller']);
    return json(q.rows);
   }
   if(path==='production/plans'){

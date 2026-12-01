@@ -19,7 +19,7 @@ npm run typecheck
 npm test
 npm run build
 ```
-Estas verificaciones están pendientes de ejecución; no hay lockfile aún. Resolver cualquier error antes de usar datos reales.
+Las 9 pruebas unitarias de reglas pasaron en Node 22.16.0. Typecheck, build, SQL y ejecución de la app aún pendientes; no hay lockfile. Con servidor demo activo en otra terminal, ejecutar npm run test:integration (crea datos ficticios en BD descartable). Resolver cualquier error antes de usar datos reales.
 
 ## Páginas
 Dueño: /admin, /admin/inventario, /admin/recepcion, /admin/produccion, /admin/ventas, /admin/historial, /admin/alertas, /admin/reportes. Producción: /panaderia, /pasteleria, /ayudante y sus subrutas consumo/registro/historial. Ventas: /ventas e historial. Catálogo, usuarios y conciliación: alta de productos, precios, alta/estado de cuentas y conteo físico aprobado por dueño; funciones avanzadas pendientes. Cada rol tiene acceso a su espacio y API autorizada.

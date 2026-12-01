@@ -1,28 +1,32 @@
-# Primera base de implementación — estado real
-Commit de backend + frontend publicados. No se ha compilado, ejecutado ni desplegado en esta sesión.
-## Incluido en código
-- Next.js App Router, TypeScript, React, Lucide, CSS oscuro mobile-first.
-- Login y sesión opaca persistida en PostgreSQL, roles/áreas fijas, rutas protegidas.
-- Páginas: /admin (resumen), /admin/inventario, /admin/recepcion, /admin/produccion, /admin/ventas, /admin/historial, /admin/alertas, /admin/reportes; /panaderia, /pasteleria, /ayudante con inicio/consumo/registro/historial; /ventas con inicio/historial; login.
-- Catálogo demo y precios leídos de BD. Catálogo, usuarios y conciliación tienen páginas claramente pendientes de edición. No se han implementado sus mutaciones.
-- API inicial: GET me/products/production/plans/inventory/movements/reports/summary/operations/:key; POST auth/login/auth/logout/inventory/receipts/inventory/depletions/sales/production/plans/production/records.
-- Transacciones de movimientos y ventas, bloqueo de filas, clave idempotente, precios históricos, stock estricto vs elaborado incierto, alertas internas, plan sin efecto en stock.
-- Datos demo: cinco cuentas ficticias, diez productos; contraseña definida localmente. Docker PostgreSQL, SQL inicial, seed, 8 pruebas unitarias de reglas.
-## Diferencias de la primera implementación respecto al diseño objetivo
-- Dinero en céntimos enteros (exacto) y cantidad entera. API implementada usa expectedUnitPriceCents/totalCents, no strings decimales previstos; documentar o adaptar antes de publicar contratos externos.
-- Roles por enum y áreas por arreglo, no RBAC granular todavía. Turnos de planes día/noche y fecha de Lima; los movimientos y ventas usan fecha calendario local, no horarios operativos definitivos. Planes mostrados del día actual. Producción atrasada bloqueada hasta conciliación.
-- La confianza de todo elaborado se mantiene incierta; se abren casos al mover elaborados. Resolver casos requiere implementar conteo/ajuste. Se evita inventar stock. No hay saldo físico confirmado.
-- La alerta interna de stock estricto se evalúa en movimientos, no hay notificación externa ni solicitudes.
-- No hay precios reales, promociones, ventas por peso, caja, procesamiento de pagos, lotes, transformación/merma, reversión, backups ni auditoría completa operativa.
-- No se han verificado dependencias, build, typecheck, ejecución SQL o pruebas contra una BD real. El login necesita limitación de intentos y endurecimiento antes de producción. Instalar dependencias y fijar lockfile, auditar versiones y validar HTTPS/configuración.
-## Próximo incremento
-1. Ejecutar npm install, npm run typecheck, npm test, npm run build, docker compose y seed en base descartable.
-2. Implementar catálogo/precios y administración de usuarios con revocación de sesiones; migraciones versionadas y permisos delegables.
-3. Conteos, conciliación y reversión con corte/versionado; pruebas reales de concurrencia y operaciones repetidas.
-4. Validar política alimentaria y lotes; sobrantes/mermas/transformaciones.
-5. Reportes por turnos reales, filtros, exportación, WhatsApp opcional.
-6. Piloto y despliegue seguro, sin cuentas demo.
+# Estado real de implementación — primera entrega
+Versión 0.1 | 2026-12-01. Código fuente publicado en main. No desplegado ni validado de extremo a extremo.
 
-## Incremento de administración y conciliación
-Se añade creación de SKU, actualización de precios, creación/activación/desactivación de cuentas, revocación de sesiones al desactivar, auditoría básica de administración, conteo físico directo aprobado por dueño con versión de saldo y movimiento de ajuste atómico. Las páginas /admin/catalogo, /admin/usuarios y /admin/conciliacion dejan de ser marcadores. GET users y stock-counts; POST products, products/:id/prices, users, users/:id/status y stock-counts. El conteo es simplificado: no hay conteo delegado con revisión posterior ni flujo completo de registros tardíos. Al conciliar, un elaborado se marca registrado a ese corte; movimientos posteriores de elaborados vuelven a marcar incertidumbre conservadoramente. Activar una cuenta no restablece contraseña. No hay edición/desactivación de catálogo ni RBAC configurable. Las operaciones de cuentas no almacenan contraseña en idempotencia ni sessionStorage. Actualizar SQL local ejecutando db:seed nuevamente en base de desarrollo; no sustituye migraciones productivas.
-Corrección: se admite una entrada parcial de producción que reduce déficit documental sin exigir que desaparezca de inmediato. Se añade prueba de este caso. La lectura de precios ocurre después de bloquear productos/saldos.
+## Incluido en código
+- Next.js App Router, React/TypeScript, Lucide, CSS oscuro responsive.
+- Login y sesión opaca persistida en PostgreSQL, roles/áreas fijas, rutas protegidas, limitación inicial de intentos por usuario, origen de escritura validado.
+- Dueño: /admin, inventario, recepción, producción (metas), ventas, historial, alertas, reportes, catálogo, usuarios, conciliación. Producción: /panaderia, /pasteleria, /ayudante con inicio, consumo, registro e historial. Ventas: /ventas e historial.
+- Catálogo: alta de SKU, cambio de precio con historial, consulta. Usuarios: creación, activar/desactivar, revocar sesiones al desactivar. No edición avanzada, recuperación de contraseña ni roles delegables.
+- Recepción, agotamiento, venta por unidad, medio opcional, plan de producción, registro efectivo opcional, saldo, movimientos, alertas internas y conteo físico directo aprobado por dueño.
+- Operaciones con transacción y bloqueo de filas, clave idempotente, precios históricos en céntimos, stock estricto vs elaborado incierto.
+- Conteo con versión de saldo, ajuste auditable y resolución de discrepancia. Producción anterior a conteo necesita revisión: registro de hoy tras conteo exige confirmar que la producción fue posterior. No hay flujo completo de producción tardía.
+- Datos ficticios: cinco cuentas demo, diez artículos, Docker PostgreSQL, SQL de base, seed local. No contiene catálogo real.
+- Reporte de ventas de hoy, tendencia de siete días y producción registrada; no métricas financieras ni comparaciones avanzadas.
+
+## Diferencias respecto al diseño objetivo
+- API real usa expectedUnitPriceCents/totalCents, no strings decimales. Roles enum/áreas arreglo; no RBAC granular. Fechas calendario Lima y turno día/noche solo en planes/producción, horarios reales aún pendientes.
+- Para elaborados, movimientos conservadoramente vuelven a marcar incertidumbre; un conteo registra saldo físico a ese corte. No crear entradas ficticias. Validar política con dueño.
+- No hay flujo separado de envío/aprobación de conteo delegado; el dueño aprueba en el mismo registro. No hay edición/desactivación de catálogo, reversión de ventas, merma, transformación, lotes/fechas, solicitudes de reposición, WhatsApp, caja, pago integrado ni backups automatizados.
+- Login tiene límite por cuenta, pendiente de endurecimiento (IP/proxy, recuperación, sesión, revisión de seguridad y protección contra bloqueo de cuenta). Auditoría básica; faltan políticas de inmutabilidad y auditoría exhaustiva.
+- SQL inicial idempotente para desarrollo, no un sistema de migraciones productivas. No hay lockfile. Revisar dependencias y versiones antes del piloto.
+
+## Verificación realizada
+- Se ejecutaron 9 pruebas unitarias de lib/rules.mjs y tests/rules.test.mjs en Node 22.16.0: 9 aprobadas, 0 fallos. Se compararon hashes Git de ambos archivos contra main (7490ef7 y 59d7e97), idénticos.
+- No fue posible instalar dependencias: consulta npm falló; no hay PostgreSQL/Docker disponibles en el entorno de verificación. Build, typecheck completo, ejecución de SQL y pruebas de integración pendientes.
+- scripts/smoke.mjs añade prueba de integración reproducible para entorno demo local con servidor y BD activos. No ejecutada en esta sesión. Crea datos ficticios y debe usarse en BD descartable.
+- Diagramas UML/Mermaid y experiencia visual no fueron renderizados ni comprobados en navegador; código debe probarse en móviles y desktop.
+## Próximos pasos
+1. Ejecutar instalación, typecheck, build, seed y smoke en base local. Corregir hallazgos. Generar lockfile.
+2. Validar catálogo/precios, turnos, políticas de conteo y producción opcional con negocio. Incorporar lote/aptitud antes de sobrantes.
+3. Implementar reversión, conteos delegados y producción tardía, merma/transformación con trazabilidad y restricciones.
+4. Completar reportes/turnos, solicitudes/alertas externas opcionales, seguridad, backups y pruebas de concurrencia.
+5. Piloto y despliegue seguro. No utilizar datos reales ni cuentas demo antes de validación.

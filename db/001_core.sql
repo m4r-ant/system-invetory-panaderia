@@ -91,3 +91,7 @@ CREATE TABLE IF NOT EXISTS stock_counts (
  ledger_before bigint NOT NULL, expected_version bigint NOT NULL, reason text NOT NULL,
  movement_id uuid UNIQUE REFERENCES inventory_movements(id), created_at timestamptz NOT NULL DEFAULT now()
 );
+
+CREATE TABLE IF NOT EXISTS login_attempts (
+ username_key text PRIMARY KEY, attempts integer NOT NULL CHECK(attempts>0), window_start timestamptz NOT NULL
+);

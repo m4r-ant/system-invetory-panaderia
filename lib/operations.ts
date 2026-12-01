@@ -100,6 +100,8 @@ export async function reportProduction(c:PoolClient,u:User,b:any){
  assert(p.kind==='finished'&&p.active&&inArea(u,p),'Producto elaborado autorizado requerido.');
  // First slice only allows current operational date; late reports need reconciliation workflow.
  if(b.date!==localDate())fail(409,'LATE_RECORD','Registro histórico requiere revisión del administrador.');
+ const count=(await c.query('SELECT max(created_at) AS at FROM stock_counts WHERE product_id=$1 AND (created_at AT TIME ZONE \'America/Lima\')::date=$2',[b.productId,b.date])).rows[0].at;
+ if(b.actual>0&&count&&b.afterCount!==true)fail(409,'COUNT_CUTOFF','Existe un conteo de hoy. Confirma únicamente producción elaborada después de ese conteo; si fue anterior, solicita revisión.');
  if(b.planId!=null){assert(uuid(b.planId),'Plan inválido');const found=await c.query('SELECT id FROM production_plans WHERE id=$1 AND product_id=$2 AND operational_date=$3 AND shift=$4',[b.planId,b.productId,b.date,b.shift]);assert(found.rowCount,'El plan no coincide.');}
  const m=b.actual>0?await move(c,u,'production',lines,products,1,b.date):null;
  const r=await c.query('INSERT INTO production_records(product_id,actor_id,plan_id,actual,operational_date,shift,movement_id) VALUES($1,$2,$3,$4,$5,$6,$7) RETURNING id',[b.productId,u.id,b.planId??null,b.actual,b.date,b.shift,m?.movementId??null]);
