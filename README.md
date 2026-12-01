@@ -1,17 +1,39 @@
 # Universal Panadería
 Sistema interno de inventario y operaciones para una panadería, pastelería y bodega de una sola tienda.
 
-**Estado:** diseño integral preliminar y desarrollo incremental. Repositorio privado. No es un sistema listo para operar comercialmente.
+**Estado:** análisis y diseño integral + primera base de implementación web y API. No probado ni listo para operación comercial. Repositorio privado.
+
+## Inicio local (desarrollo)
+Requisitos: Node.js >=20.6, npm, Docker Compose. Clonar el repo y abrir terminal en raíz.
+```bash
+cp .env.example .env.local
+# Editar DEMO_PASSWORD en .env.local: contraseña local de al menos 12 caracteres.
+docker compose up -d db
+npm install
+npm run db:seed
+npm run dev
+```
+En PowerShell, usar Copy-Item .env.example .env.local. Esperar a que PostgreSQL esté healthy antes de seed. Abrir http://localhost:3000. Usuarios demo: dueno, panadero, pastelero, ayudante, vendedora; todos usan la contraseña local elegida. Seed no cambia contraseñas de cuentas existentes. No publicar ni desplegar estas cuentas. Reiniciar datos solo en base descartable.
+```bash
+npm run typecheck
+npm test
+npm run build
+```
+Estas verificaciones están pendientes de ejecución; no hay lockfile aún. Resolver cualquier error antes de usar datos reales.
+
+## Páginas
+Dueño: /admin, /admin/inventario, /admin/recepcion, /admin/produccion, /admin/ventas, /admin/historial, /admin/alertas, /admin/reportes. Producción: /panaderia, /pasteleria, /ayudante y sus subrutas consumo/registro/historial. Ventas: /ventas e historial. Catálogo, usuarios y conciliación: páginas informativas pendientes de edición. Cada rol tiene acceso a su espacio y API autorizada.
 
 ## Documentación
-- [Documento integral de análisis y diseño](docs/07-documento-analisis-diseno.md) — punto de entrada.
+- [Documento integral de análisis y diseño](docs/07-documento-analisis-diseno.md)
 - [Especificación RF-01 a RF-27](docs/04-especificacion-consolidada-mvp.md)
 - [Casos de uso y permisos](docs/05-casos-de-uso-y-permisos.md)
 - [Modelo relacional](docs/06-modelo-relacional-postgresql.md)
 - [Arquitectura y decisiones](docs/08-arquitectura.md)
 - [Flujos y diagramas](docs/09-diagramas-flujos.md)
 - [Diseño de pantallas](docs/10-diseno-interfaces.md)
-- [Contratos API](docs/11-contratos-api.md)
+- [Contratos API objetivo](docs/11-contratos-api.md)
 - [Plan de pruebas y roadmap](docs/12-pruebas-roadmap.md)
+- [Estado real y diferencias de implementación](docs/13-estado-implementacion.md)
 
-Los documentos 01–03 conservan entrevistas históricas; el 04 y el 07 consolidan decisiones. Los datos de catálogo, horarios, stock inicial y precios reales aún no están disponibles. No añadir secretos ni información personal de empleados al repositorio.
+Los documentos 01–03 conservan entrevistas históricas. El 04 y el 07 consolidan decisiones. Catálogo, horarios, precios y stock inicial reales aún no están disponibles. No añadir secretos ni datos personales al repositorio. 

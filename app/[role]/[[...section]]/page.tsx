@@ -1,0 +1,13 @@
+import {redirect,notFound} from 'next/navigation';
+import {session,home} from '@/lib/auth';
+import Workspace from '@/components/Workspace';
+export const dynamic='force-dynamic';
+export default async function RolePage({params}:{params:Promise<{role:string;section?:string[]}>}){
+ const u=await session();if(!u)redirect('/login');
+ const p=await params;const root=home(u.role);
+ if('/'+p.role!==root)redirect(root);
+ const section=p.section?.join('/')||'inicio';
+ const allowed=u.role==='owner'?['inicio','inventario','recepcion','produccion','ventas','historial','alertas','reportes','catalogo','usuarios','conciliacion']:u.role==='seller'?['inicio','historial']:['inicio','consumo','registro','historial'];
+ if(!allowed.includes(section))notFound();
+ return <Workspace user={u} root={root} section={section}/>;
+}
