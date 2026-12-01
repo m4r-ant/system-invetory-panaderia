@@ -1,0 +1,64 @@
+import {NextRequest,NextResponse} from 'next/server';
+import {db} from '@/lib/db';
+import {session,login,logout,home} from '@/lib/auth';
+import {DomainError,fail,assert,atomic,inventory,sell,plan,reportProduction,isOwner,production} from '@/lib/operations';
+import {localDate} from '@/lib/rules.mjs';
+export const runtime='nodejs';
+export const dynamic='force-dynamic';
+type Context={params:Promise<{path:string[]}>};
+const json=(x:unknown,status=200)=>NextResponse.json(x,{status,headers:{'Cache-Control':'no-store'}});
+function error(e:unknown){if(e instanceof DomainError)return json({code:e.code,message:e.message},e.status);console.error('API operation failed',e instanceof Error?e.name:'Unknown');return json({code:'INTERNAL',message:'No se pudo completar. Verifica la conexión.'},500);}
+function origin(req:NextRequest){const expected=process.env.APP_ORIGIN??req.nextUrl.origin;if(req.headers.get('origin')!==expected)fail(403,'ORIGIN','Origen no autorizado.');}
+export async function POST(req:NextRequest,ctx:Context){
+ try{
+  origin(req);const path=(await ctx.params).path.join('/');
+  if(Number(req.headers.get('content-length')??0)>65536)fail(413,'TOO_LARGE','Solicitud demasiado grande.');
+  const raw=await req.text();if(raw.length>65536)fail(413,'TOO_LARGE','Solicitud demasiado grande.');
+  let b:any;try{b=JSON.parse(raw||'{}');}catch{fail(400,'INVALID','JSON inválido.');}
+  assert(b&&typeof b==='object'&&!Array.isArray(b),'Solicitud inválida.');
+  if(path==='auth/login'){assert(typeof b.username==='string'&&b.username.length<=100&&typeof b.password==='string'&&b.password.length<=200,'Credenciales inválidas.');
+   const u=await login(b.username.trim().toLowerCase(),b.password);if(!u)return json({message:'Credenciales inválidas.'},401);return json({user:u,home:home(u.role)});}
+  const u=await session();if(!u)return json({message:'Inicia sesión.'},401);
+  if(path==='auth/logout'){await logout();return json({ok:true});}
+  const key=req.headers.get('idempotency-key');
+  const result=await atomic(u,key,{path,body:b},async c=>{
+   if(path==='inventory/receipts')return inventory(c,u,'receipt',b);
+   if(path==='inventory/depletions')return inventory(c,u,'depletion',b);
+   if(path==='sales')return sell(c,u,b);
+   if(path==='production/plans')return plan(c,u,b);
+   if(path==='production/records')return reportProduction(c,u,b);
+   return fail(404,'NOT_FOUND','Operación no implementada.');
+  });
+  return json(result,201);
+ }catch(e){return error(e);}
+}
+export async function GET(req:NextRequest,ctx:Context){
+ try{
+  const u=await session();if(!u)return json({message:'Inicia sesión.'},401);
+  const path=(await ctx.params).path.join('/');
+  if(path==='me')return json(u);
+  if(path==='products'){
+   const q=await db.query("SELECT p.id,p.sku,p.name,p.kind,p.unit,p.min_stock,p.sellable,b.quantity,b.confidence,pr.cents FROM products p JOIN stock_balances b ON b.product_id=p.id LEFT JOIN product_prices pr ON pr.product_id=p.id AND pr.effective_to IS NULL WHERE p.active AND ($1 OR p.areas && $2::text[]) AND ($3=false OR p.sellable) ORDER BY p.name",[u.role==='owner',u.areas,u.role==='seller']);
+   return json(q.rows);
+  }
+  if(path==='production/plans'){
+   if(!production(u))fail(403,'FORBIDDEN','No tienes permiso.');
+   const q=await db.query("SELECT pl.id,pl.product_id,p.name,pl.target,pl.shift,pl.operational_date::text AS date, (SELECT sum(actual)::text FROM production_records r WHERE r.product_id=pl.product_id AND r.operational_date=pl.operational_date AND r.shift=pl.shift) AS actual FROM production_plans pl JOIN products p ON p.id=pl.product_id WHERE pl.active AND pl.operational_date=$1 AND ($2 OR p.areas && $3::text[]) ORDER BY pl.shift,p.name",[localDate(),u.role==='owner',u.areas]);
+   return json(q.rows);
+  }
+  if(path==='inventory/movements'){
+   const q=await db.query("SELECT m.id,m.type,m.occurred_at,u.display_name,p.name,l.delta,p.unit FROM inventory_movements m JOIN users u ON u.id=m.actor_id JOIN movement_lines l ON l.movement_id=m.id JOIN products p ON p.id=l.product_id WHERE ($1 OR m.actor_id=$2) ORDER BY m.occurred_at DESC LIMIT 100",[u.role==='owner',u.id]);return json(q.rows);
+  }
+  if(path==='reports/summary'){
+   isOwner(u);
+   const q=await db.query("SELECT COALESCE(sum(total_cents),0)::text AS cents,count(*)::int AS sales FROM sales WHERE operational_date=$1 AND status='confirmed'",[localDate()]);
+   const trend=await db.query("SELECT operational_date::text AS day,sum(total_cents)::text AS cents FROM sales WHERE operational_date BETWEEN $1::date-6 AND $1::date AND status='confirmed' GROUP BY operational_date ORDER BY operational_date",[localDate()]);
+   const a=await db.query("SELECT p.name,b.quantity,p.min_stock FROM alerts a JOIN products p ON p.id=a.product_id JOIN stock_balances b ON b.product_id=p.id WHERE a.resolved_at IS NULL ORDER BY b.quantity");
+   const d=await db.query('SELECT count(*)::int AS count FROM reconciliation_cases WHERE resolved_at IS NULL');
+   const prod=await db.query('SELECT sum(actual)::text AS actual,count(*)::int AS records FROM production_records WHERE operational_date=$1',[localDate()]);
+   return json({...q.rows[0],trend:trend.rows,alerts:a.rows,discrepancies:d.rows[0].count,production:prod.rows[0]});
+  }
+  if(path.startsWith('operations/')){const key=path.slice('operations/'.length);const q=await db.query('SELECT result FROM idempotency_keys WHERE actor_id=$1 AND key=$2',[u.id,key]);if(!q.rowCount)return json({message:'Operación aún no localizada.'},404);return json(q.rows[0].result);}
+  return json({message:'Ruta no implementada.'},404);
+ }catch(e){return error(e);}
+}
