@@ -32,3 +32,6 @@ Header | búsqueda/favoritos | cuadrícula de productos/precio | carrito accesib
 Vacío: ayuda contextual; cargando: indicador; error: mensaje accionable; enviando: deshabilitar confirmación; confirmado: ID; incierto: recuperar/reintentar misma clave. Precio cambiado: mostrar nuevo precio y reconfirmar. Sin permisos: 403, no mostrar datos.
 ## Criterios de aceptación UX
 Sin solapamiento en ancho 360px; tabla con scroll horizontal; foco visible; navegación y formulario por teclado; los controles de +/- limitan valores inválidos; total se recalcula en servidor; roles sin permisos no acceden ni por URL. Probar con 1 representante de cada rol y medir pasos/errores antes de liberar.
+
+## Actualización visual
+La dirección oscura anterior queda sustituida por el diseño claro cálido definido en [14-rediseno-inventario.md](14-rediseno-inventario.md): superficies marfil, tinta, verde salvia, encabezado Georgia y tabla agrupada. Las páginas conservan su lógica y estructura; el rediseño detallado se centra en inventario.
