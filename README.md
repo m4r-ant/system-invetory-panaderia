@@ -43,3 +43,6 @@ Los documentos 01–03 conservan entrevistas históricas. El 04 y el 07 consolid
 
 ## Pruebas en laptop y celular por Wi-Fi
 Conservar APP_ORIGIN=http://localhost:3000 y añadir APP_DEV_ORIGINS=http://192.168.1.32:3000 a .env.local (usar la IP de Network indicada por Next.js). Reiniciar npm run dev. Se admiten localhost y 127.0.0.1 en puerto 3000 en desarrollo y los orígenes explícitos de APP_DEV_ORIGINS, separados por comas. En producción solo APP_ORIGIN; ningún comodín ni confianza derivada de Host. next.config.mjs configura allowedDevOrigins para los recursos de desarrollo. Usar red privada de confianza y credenciales ficticias, sin abrir puertos al Internet; HTTP local no cifra tráfico. Si cambia la IP, actualizar .env.local y reiniciar. No ejecutar seed nuevamente por este cambio.
+
+## Recuperar acceso de demostración
+Si seed ya creó cuentas, cambiar DEMO_PASSWORD no modifica sus hashes. En una BD local de pruebas, configurar DEMO_PASSWORD (mínimo 12 caracteres) y ejecutar `npm run db:reset-demo-passwords`. Solo cambia las cinco cuentas con identidad demo exacta, revoca sus sesiones y limpia sus intentos de login. No elimina productos, inventario ni ventas. Prohibido en producción o con una BD remota. No usar para cuentas reales.
