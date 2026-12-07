@@ -40,3 +40,6 @@ Los documentos 01–03 conservan entrevistas históricas. El 04 y el 07 consolid
 
 ## Rediseño visual
 /admin/inventario: inventario real registrado. /admin/inventario-demo: prototipo con datos ficticios, variantes, reservas, ubicaciones y ajustes locales. No modifica la base de datos. [Especificación](docs/14-rediseno-inventario.md).
+
+## Pruebas en laptop y celular por Wi-Fi
+Conservar APP_ORIGIN=http://localhost:3000 y añadir APP_DEV_ORIGINS=http://192.168.1.32:3000 a .env.local (usar la IP de Network indicada por Next.js). Reiniciar npm run dev. Se admiten localhost y 127.0.0.1 en puerto 3000 en desarrollo y los orígenes explícitos de APP_DEV_ORIGINS, separados por comas. En producción solo APP_ORIGIN; ningún comodín ni confianza derivada de Host. next.config.mjs configura allowedDevOrigins para los recursos de desarrollo. Usar red privada de confianza y credenciales ficticias, sin abrir puertos al Internet; HTTP local no cifra tráfico. Si cambia la IP, actualizar .env.local y reiniciar. No ejecutar seed nuevamente por este cambio.

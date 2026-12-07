@@ -1,5 +1,6 @@
 import {NextRequest,NextResponse} from 'next/server';
 import {db} from '@/lib/db';
+import {allowedOrigins,isAllowedOrigin} from '@/lib/origins.mjs';
 import {session,login,logout,home} from '@/lib/auth';
 import {DomainError,fail,assert,atomic,inventory,sell,plan,reportProduction,isOwner,production} from '@/lib/operations';
 import {localDate} from '@/lib/rules.mjs';
@@ -9,7 +10,7 @@ export const dynamic='force-dynamic';
 type Context={params:Promise<{path:string[]}>};
 const json=(x:unknown,status=200)=>NextResponse.json(x,{status,headers:{'Cache-Control':'no-store'}});
 function error(e:unknown){if(e instanceof DomainError)return json({code:e.code,message:e.message},e.status);console.error('API operation failed',e instanceof Error?e.name:'Unknown');return json({code:'INTERNAL',message:'No se pudo completar. Verifica la conexión.'},500);}
-function origin(req:NextRequest){if(process.env.NODE_ENV==='production'&&!process.env.APP_ORIGIN)fail(500,'CONFIG','APP_ORIGIN debe configurarse.');const expected=process.env.APP_ORIGIN??req.nextUrl.origin;if(req.headers.get('origin')!==expected)fail(403,'ORIGIN','Origen no autorizado.');}
+function origin(req:NextRequest){if(!allowedOrigins(process.env).length)fail(500,'CONFIG','APP_ORIGIN debe configurarse con un origen válido.');if(!isAllowedOrigin(req.headers.get('origin'),process.env))fail(403,'ORIGIN','Origen no autorizado.');}
 export async function POST(req:NextRequest,ctx:Context){
  try{
   origin(req);const path=(await ctx.params).path.join('/');
