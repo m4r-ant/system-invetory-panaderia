@@ -37,3 +37,6 @@ Dueño: /admin, /admin/inventario, /admin/recepcion, /admin/produccion, /admin/v
 - [Estado real y diferencias de implementación](docs/13-estado-implementacion.md)
 
 Los documentos 01–03 conservan entrevistas históricas. El 04 y el 07 consolidan decisiones. Catálogo, horarios, precios y stock inicial reales aún no están disponibles. No añadir secretos ni datos personales al repositorio. 
+
+## Rediseño visual
+/admin/inventario: inventario real registrado. /admin/inventario-demo: prototipo con datos ficticios, variantes, reservas, ubicaciones y ajustes locales. No modifica la base de datos. [Especificación](docs/14-rediseno-inventario.md).
