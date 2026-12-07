@@ -12,6 +12,7 @@ const str=(x:any,max:number)=>typeof x==='string'&&x.trim().length>0&&x.trim().l
 async function audit(c:PoolClient,u:User,action:string,id:string,metadata:object={}){await c.query('INSERT INTO audit_events(actor_id,action,entity_id,metadata) VALUES($1,$2,$3,$4)',[u.id,action,id,JSON.stringify(metadata)]);}
 export async function createProduct(c:PoolClient,u:User,b:any){
  isOwner(u);assert(str(b.sku,40)&&/^[A-Z0-9_-]+$/.test(b.sku)&&str(b.name,120)&&str(b.unit,40)&&['ingredient','finished','merchandise'].includes(b.kind)&&validAreas(b.areas)&&quantity(b.minStock,true)&&typeof b.sellable==='boolean','Datos de producto inválidos.');
+ assert(!(b.kind==='ingredient'&&b.sellable),'Los insumos del Taller no se venden directamente. Crea un SKU de mercadería para Bodega.');
  assert(b.sellable?validPrice(b.priceCents):b.priceCents==null,'Precio inválido.');assert(!b.sellable||b.areas.includes('sales'),'Producto vendible requiere área ventas.');
  const r=await c.query('INSERT INTO products(sku,name,kind,unit,areas,min_stock,sellable) VALUES($1,$2,$3,$4,$5,$6,$7) ON CONFLICT(sku) DO NOTHING RETURNING id',[b.sku,b.name.trim(),b.kind,b.unit.trim(),b.areas,b.minStock,b.sellable]);
  if(!r.rowCount)fail(409,'SKU_EXISTS','El código ya existe.');
