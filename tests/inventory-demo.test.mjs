@@ -1,0 +1,10 @@
+import test from 'node:test';import assert from 'node:assert/strict';
+import {demoRows,available,status,adjust,filterRows,groupRows,summarize} from '../lib/inventory-demo.mjs';
+test('reservas excluidas del disponible',()=>{assert.equal(available(demoRows[0]),9);assert.equal(available(demoRows[3]),0);assert.equal(status(demoRows[3]),'empty');});
+test('SKU en dos ubicaciones',()=>{const r=filterRows(demoRows,{query:'DEMO-HAR-G'});assert.equal(r.length,2);assert.equal(r.reduce((s,x)=>s+available(x),0),11);assert.equal(groupRows(r).length,1);});
+test('ajuste negativo válido',()=>{const r=adjust(demoRows[0],-4,3,'Nueva nota');assert.equal(r.physical,8);assert.equal(available(r),5);assert.equal(r.note,'Nueva nota');assert.equal(status(r),'low');assert.equal(demoRows[0].physical,12);});
+test('no consumir reservas ni saldo negativo',()=>{assert.throws(()=>adjust(demoRows[0],-10,3,''));assert.throws(()=>adjust(demoRows[0],-13,0,''));});
+test('cantidades enteras',()=>{assert.throws(()=>adjust(demoRows[0],-0.5,3,''));assert.throws(()=>adjust(demoRows[0],0,13,''));});
+test('filtros cruzados y tildes',()=>{const r=filterRows(demoRows,{query:'deposito',category:'Insumos',location:'Depósito'});assert.equal(r.length,2);assert.equal(summarize(r).variants,2);});
+test('reserva desconocida no equivale a cero',()=>{assert.equal(available({...demoRows[0],reserved:null}),null);assert.equal(status({...demoRows[0],reserved:null}),'unknown');});
+test('resumen de registros, no cantidades heterogéneas',()=>{assert.deepEqual(summarize(demoRows),{records:10,low:3,empty:1,unknown:0,variants:7});});

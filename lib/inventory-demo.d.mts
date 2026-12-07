@@ -1,0 +1,10 @@
+export type InventoryRow={id:string;product:string;category:string;variant:string;sku:string;location:string;unit:string;physical:number|null;reserved:number|null;min:number;note:string};
+export type Availability='unknown'|'empty'|'low'|'ok';
+export type Filters={query?:string;category?:string;location?:string;availability?:string;sort?:string};
+export const demoRows:InventoryRow[];
+export function available(r:InventoryRow):number|null;
+export function status(r:InventoryRow):Availability;
+export function adjust(r:InventoryRow,delta:number,reserved:number,note:string):InventoryRow;
+export function filterRows(rows:InventoryRow[],filters?:Filters):InventoryRow[];
+export function groupRows(rows:InventoryRow[]):{key:string;product:string;category:string;rows:InventoryRow[]}[];
+export function summarize(rows:InventoryRow[]):{records:number;low:number;empty:number;unknown:number;variants:number};
