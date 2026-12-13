@@ -49,3 +49,6 @@ Si seed ya creó cuentas, cambiar DEMO_PASSWORD no modifica sus hashes. En una B
 
 ## Inventarios Bodega y Taller
 Bodega: /admin/inventario/bodega. Taller: /admin/inventario/taller. Clasificación por tipo existente (insumo → Taller; elaborado/mercadería → Bodega). Azúcar para vender y para producir deben tener SKU distintos. No requiere migración ni seed. [Detalle](docs/15-inventarios-bodega-taller.md).
+
+## Gestión simplificada V2
+Inicio centrado en el dueño, inventario sencillo con entradas y conteos, lista de compras, ventas recientes, configuración y navegación móvil. Detalles en [documentación V2](docs/16-gestion-simplificada-v2.md). Sin cambios SQL. Compilación y pruebas de navegador deben verificarse antes de aprobar la entrega.

@@ -7,7 +7,7 @@ export default async function RolePage({params}:{params:Promise<{role:string;sec
  const p=await params;const root=home(u.role);
  if('/'+p.role!==root)redirect(root);
  const section=p.section?.join('/')||'inicio';
- const allowed=u.role==='owner'?['inicio','inventario','inventario/bodega','inventario/taller','recepcion','produccion','ventas','historial','alertas','reportes','catalogo','usuarios','conciliacion','inventario-demo']:u.role==='seller'?['inicio','historial']:['inicio','consumo','registro','historial'];
+ const allowed=u.role==='owner'?['inicio','inventario','inventario/bodega','inventario/taller','inventario/detalle/bodega','inventario/detalle/taller','configuracion','ventas/nueva','recepcion','produccion','ventas','historial','alertas','reportes','catalogo','usuarios','conciliacion','inventario-demo']:u.role==='seller'?['inicio','historial']:['inicio','consumo','registro','historial'];
  if(!allowed.includes(section))notFound();
  if(section==='inventario')redirect('/admin/inventario/bodega');
  return <Workspace user={u} root={root} section={section}/>;

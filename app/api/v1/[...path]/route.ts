@@ -62,6 +62,13 @@ export async function GET(req:NextRequest,ctx:Context){
   if(path==='inventory/movements'){
    const q=await db.query("SELECT m.id,m.type,m.occurred_at,u.display_name,p.name,l.delta,p.unit FROM inventory_movements m JOIN users u ON u.id=m.actor_id JOIN movement_lines l ON l.movement_id=m.id JOIN products p ON p.id=l.product_id WHERE ($1 OR m.actor_id=$2) ORDER BY m.occurred_at DESC LIMIT 100",[u.role==='owner',u.id]);return json(q.rows);
   }
+  if(path==='sales'){
+   isOwner(u);
+   const q=await db.query(`SELECT s.id,s.total_cents::text AS total_cents,s.payment_method,s.created_at,s.status,u.display_name AS seller,
+    (SELECT jsonb_agg(jsonb_build_object('name',p.name,'quantity',l.quantity,'unit_price_cents',l.unit_price_cents) ORDER BY p.name) FROM sale_lines l JOIN products p ON p.id=l.product_id WHERE l.sale_id=s.id) AS lines
+    FROM sales s JOIN users u ON u.id=s.seller_id ORDER BY s.created_at DESC,s.id DESC LIMIT 50`);
+   return json(q.rows);
+  }
   if(path==='reports/summary'){
    isOwner(u);
    const q=await db.query("SELECT COALESCE(sum(total_cents),0)::text AS cents,count(*)::int AS sales FROM sales WHERE operational_date=$1 AND status='confirmed'",[localDate()]);
