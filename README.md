@@ -13,13 +13,37 @@ npm install
 npm run db:seed
 npm run dev
 ```
-En PowerShell, usar Copy-Item .env.example .env.local. Esperar a que PostgreSQL esté healthy antes de seed. Abrir http://localhost:3000. Usuarios demo: dueno, panadero, pastelero, ayudante, vendedora; todos usan la contraseña local elegida. Seed no cambia contraseñas de cuentas existentes. No publicar ni desplegar estas cuentas. Reiniciar datos solo en base descartable.
+En PowerShell, usar `Copy-Item .env.example .env.local` al configurar el proyecto por primera vez. Compose publica PostgreSQL en `127.0.0.1:5433`. Si ya tienes `.env.local`, verifica que `DATABASE_URL` use ese puerto. Espera a que PostgreSQL esté healthy antes de ejecutar el seed y abre http://localhost:3000. Usuarios demo: dueno, panadero, pastelero, ayudante, vendedora. Todos usan la contraseña local elegida. Seed no cambia contraseñas de cuentas existentes. Usa estas cuentas solo en una base local de demostración.
+
+Si arrancas Next.js en otro puerto, configura `APP_ORIGIN` con la dirección exacta que abrirás en el navegador, por ejemplo `http://127.0.0.1:3100`. Después reinicia el servidor para que tome el cambio.
 ```bash
 npm run typecheck
 npm test
 npm run build
 ```
-Las 9 pruebas unitarias de reglas pasaron en Node 22.16.0. Typecheck, build, SQL y ejecución de la app aún pendientes; no hay lockfile. Con servidor demo activo en otra terminal, ejecutar npm run test:integration (crea datos ficticios en BD descartable). Resolver cualquier error antes de usar datos reales.
+Con el servidor de demostración activo y apuntando a una base descartable, ejecuta `npm run test:integration` para probar permisos y operaciones a través de la API. Esa prueba crea registros ficticios.
+
+## Pruebas de navegador
+
+Con PostgreSQL local activo, las dependencias instaladas y `DATABASE_URL` configurada en `.env.local`, ejecuta:
+
+```powershell
+npx.cmd playwright install chromium
+npm.cmd run test:e2e
+```
+
+La primera línea se usa al instalar el navegador de pruebas. La suite crea su propia base de demostración y arranca otra instancia de la aplicación en un puerto libre. Verifica venta con Yape, recepción de mercadería y conteo físico, incluidos los saldos y el motivo registrado. La cuenta de PostgreSQL necesita permiso para crear bases. En caso de fallo, la salida indica la carpeta de resultados.
+
+[GitHub Actions](.github/workflows/checks.yml) ejecuta TypeScript, las pruebas unitarias y las de navegador al subir cambios. La ejecución usa un PostgreSQL descartable. Si falla el navegador, los resultados quedan en el artefacto `resultados-playwright` de esa ejecución.
+
+## Migraciones de PostgreSQL
+
+Con `DATABASE_URL` apuntando a la base que quieres actualizar, ejecuta `npm run db:migrate`. El comando lee `.env.local`. Si el entorno ya proporciona la variable, también puedes ejecutar `node scripts/migrate.mjs`.
+
+- En una base nueva, el comando crea el esquema. También incorpora bases existentes creadas con `db/001_core.sql`, como las del seed anterior, sin cambiar sus filas.
+- `npm run db:seed` aplica primero las migraciones y después crea datos de demostración. Para actualizar una base con registros reales, usa solo el comando de migración.
+- Cada versión aplicada queda en `schema_migrations` con el nombre y la huella SHA-256. Para cambiar el esquema, añade el siguiente archivo numerado en `db/`, por ejemplo `002_nombre_del_cambio.sql`. Conserva los archivos ya aplicados. Los archivos se ejecutan dentro de una transacción administrada por el comando.
+- Comprueba primero los cambios en una copia restaurada y toma un respaldo antes de aplicarlos a la base en uso. [Copia y restauración de PostgreSQL](docs/18-copia-restauracion-postgresql.md).
 
 ## Páginas
 Dueño: /admin, /admin/inventario, /admin/recepcion, /admin/produccion, /admin/ventas, /admin/historial, /admin/alertas, /admin/reportes. Producción: /panaderia, /pasteleria, /ayudante y sus subrutas consumo/registro/historial. Ventas: /ventas e historial. Catálogo, usuarios y conciliación: alta de productos, precios, alta/estado de cuentas y conteo físico aprobado por dueño; funciones avanzadas pendientes. Cada rol tiene acceso a su espacio y API autorizada.
@@ -35,6 +59,7 @@ Dueño: /admin, /admin/inventario, /admin/recepcion, /admin/produccion, /admin/v
 - [Contratos API objetivo](docs/11-contratos-api.md)
 - [Plan de pruebas y roadmap](docs/12-pruebas-roadmap.md)
 - [Estado real y diferencias de implementación](docs/13-estado-implementacion.md)
+- [Copia y restauración de PostgreSQL](docs/18-copia-restauracion-postgresql.md)
 
 Los documentos 01–03 conservan entrevistas históricas. El 04 y el 07 consolidan decisiones. Catálogo, horarios, precios y stock inicial reales aún no están disponibles. No añadir secretos ni datos personales al repositorio. 
 

@@ -1,0 +1,52 @@
+name: Pruebas de la aplicación
+
+on:
+  push:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  checks:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_DB: universal
+          POSTGRES_USER: universal
+          POSTGRES_PASSWORD: local_ci_only
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U universal -d universal"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm test
+      - run: npx playwright install --with-deps chromium
+      - name: Probar venta, recepción y conteo en Chromium
+        run: node scripts/e2e.mjs
+        env:
+          DATABASE_URL: postgresql://universal:local_ci_only@127.0.0.1:5432/universal
+          TMPDIR: ${{ runner.temp }}
+      - name: Guardar resultados si fallan las pruebas de navegador
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: resultados-playwright
+          path: ${{ runner.temp }}/universal-e2e-*/test-results/
+          if-no-files-found: ignore
+          retention-days: 7

@@ -2,10 +2,10 @@ import {NextRequest,NextResponse} from 'next/server';
 import {db} from '@/lib/db';
 import {allowedOrigins,isAllowedOrigin} from '@/lib/origins.mjs';
 import {session,login,logout,home} from '@/lib/auth';
-import {DomainError,fail,assert,atomic,inventory,sell,plan,reportProduction,isOwner,production,validDate} from '@/lib/operations';
+import {DomainError,fail,assert,atomic,inventory,sell,reverseSale,plan,reportProduction,isOwner,production,validDate} from '@/lib/operations';
 import {localDate} from '@/lib/rules.mjs';
 import {productionAreas} from '@/lib/production-view.mjs';
-import {createProduct,changePrice,countStock,createUser,setUserStatus,changeProductionAreas} from '@/lib/admin';
+import {createProduct,changePrice,countStock,createUser,setUserStatus,changeProductionAreas,correctSalePayment} from '@/lib/admin';
 export const runtime='nodejs';
 export const dynamic='force-dynamic';
 type Context={params:Promise<{path:string[]}>};
@@ -37,7 +37,10 @@ export async function POST(req:NextRequest,ctx:Context){
    if(path==='stock-counts')return countStock(c,u,b);
    if(path==='inventory/receipts')return inventory(c,u,'receipt',b);
    if(path==='inventory/depletions')return inventory(c,u,'depletion',b);
+   if(path==='inventory/waste')return inventory(c,u,'waste',b);
    if(path==='sales')return sell(c,u,b);
+   if(/^sales\/[^/]+\/payment-method$/.test(path))return correctSalePayment(c,u,path.split('/')[1],b);
+   if(/^sales\/[^/]+\/reverse$/.test(path))return reverseSale(c,u,path.split('/')[1],b);
    if(path==='production/plans')return plan(c,u,b);
    if(path==='production/records')return reportProduction(c,u,b);
    return fail(404,'NOT_FOUND','Operación no implementada.');
@@ -69,14 +72,47 @@ export async function GET(req:NextRequest,ctx:Context){
    return json(q.rows);
   }
   if(path==='inventory/movements'){
-   const q=await db.query("SELECT m.id,m.type,m.occurred_at,u.display_name,p.name,l.delta,p.unit FROM inventory_movements m JOIN users u ON u.id=m.actor_id JOIN movement_lines l ON l.movement_id=m.id JOIN products p ON p.id=l.product_id WHERE ($1 OR m.actor_id=$2) ORDER BY m.occurred_at DESC LIMIT 100",[u.role==='owner',u.id]);return json(q.rows);
+   const q=await db.query("SELECT m.id,m.type,m.occurred_at,u.display_name,p.name,l.delta,p.unit,CASE WHEN m.type='waste' THEN m.reason END AS reason FROM inventory_movements m JOIN users u ON u.id=m.actor_id JOIN movement_lines l ON l.movement_id=m.id JOIN products p ON p.id=l.product_id WHERE ($1 OR m.actor_id=$2) ORDER BY m.occurred_at DESC LIMIT 100",[u.role==='owner',u.id]);return json(q.rows);
   }
-  if(path==='sales'){
-   isOwner(u);
-   const q=await db.query(`SELECT s.id,s.total_cents::text AS total_cents,s.payment_method,s.created_at,s.status,u.display_name AS seller,
-    (SELECT jsonb_agg(jsonb_build_object('name',p.name,'quantity',l.quantity,'unit_price_cents',l.unit_price_cents) ORDER BY p.name) FROM sale_lines l JOIN products p ON p.id=l.product_id WHERE l.sale_id=s.id) AS lines
-    FROM sales s JOIN users u ON u.id=s.seller_id ORDER BY s.created_at DESC,s.id DESC LIMIT 50`);
+  if(path==='sales'||path==='sales/mine'){
+   if(path==='sales')isOwner(u);
+   else if(u.role!=='seller')fail(403,'FORBIDDEN','No tienes permiso.');
+   const q=await db.query(`WITH recent_sales AS (
+     SELECT * FROM sales WHERE ($1::uuid IS NULL OR seller_id=$1)
+     ORDER BY created_at DESC,id DESC LIMIT 50
+    ), sale_audit AS (
+     SELECT a.entity_id,
+      jsonb_agg(jsonb_build_object('id',a.id,'previous',a.metadata->'previous',
+       'next',a.metadata->'next','reason',a.metadata->>'reason','changed_at',a.created_at,
+       'actor',actor.display_name) ORDER BY a.created_at DESC,a.id DESC)
+       FILTER (WHERE a.action='sale.payment_method.change') AS changes,
+      (jsonb_agg(jsonb_build_object('reason',a.metadata->>'reason','returned',a.metadata->'returned',
+       'reversed_at',a.created_at,'actor',actor.display_name) ORDER BY a.created_at DESC,a.id DESC)
+       FILTER (WHERE a.action='sale.reverse'))->0 AS reversal
+     FROM audit_events a JOIN recent_sales s ON s.id=a.entity_id JOIN users actor ON actor.id=a.actor_id
+     WHERE $1::uuid IS NULL AND a.action IN ('sale.payment_method.change','sale.reverse')
+     GROUP BY a.entity_id
+    )
+    SELECT s.id,s.total_cents::text AS total_cents,s.payment_method,s.created_at,s.status,u.display_name AS seller,
+     (SELECT jsonb_agg(jsonb_build_object('product_id',l.product_id,'name',p.name,'quantity',l.quantity,'unit_price_cents',l.unit_price_cents) ORDER BY p.name,p.id) FROM sale_lines l JOIN products p ON p.id=l.product_id WHERE l.sale_id=s.id) AS lines,
+     COALESCE(a.changes,'[]'::jsonb) AS payment_changes,a.reversal
+    FROM recent_sales s JOIN users u ON u.id=s.seller_id LEFT JOIN sale_audit a ON a.entity_id=s.id
+    ORDER BY s.created_at DESC,s.id DESC`,[path==='sales/mine'?u.id:null]);
    return json(q.rows);
+  }
+  if(path==='reports/sales-by-payment'){
+   isOwner(u);
+   const date=req.nextUrl.searchParams.get('date')??localDate();
+   if(!validDate(date)||date.startsWith('0000-'))fail(400,'INVALID','Fecha inválida.');
+   const q=await db.query<{method:'total'|'cash'|'yape'|'unspecified';sales:number;cents:string}>(`SELECT
+    CASE WHEN GROUPING(payment_method)=1 THEN 'total' ELSE COALESCE(payment_method,'unspecified') END AS method,
+    count(*)::int AS sales,COALESCE(sum(total_cents),0)::text AS cents
+    FROM sales WHERE operational_date=$1 AND status='confirmed'
+    GROUP BY GROUPING SETS ((payment_method),())`,[date]);
+   const zero={sales:0,cents:'0'};
+   const totals={total:zero,cash:zero,yape:zero,unspecified:zero};
+   for(const {method,sales,cents} of q.rows)totals[method]={sales,cents};
+   return json({date,...totals});
   }
   if(path==='reports/summary'){
    isOwner(u);

@@ -5,14 +5,14 @@ import {Package,LayoutDashboard,ShoppingCart,ClipboardList,Truck,History,Bell,Ch
 import type {User} from '@/lib/auth';
 import AdminTools from './AdminTools';
 import InventoryTable from './InventoryTable';
-import {OwnerHome,OwnerInventory,OwnerSettings,OwnerSales,OwnerPurchases,OwnerMobileNav} from './OwnerSimple';
+import {OwnerHome,OwnerInventory,OwnerSettings,OwnerSales,OwnerPurchases,OwnerMobileNav,SalesHistory} from './OwnerSimple';
 import {ownerSection} from '@/lib/owner-view.mjs';
 import {localDate} from '@/lib/rules.mjs';
 import {productionAreas,areaLabel} from '@/lib/production-view.mjs';
 import {WorkerOrders,WorkerOrderNotice} from './WorkerOrders';
 type Product={id:string;sku:string;name:string;kind:'ingredient'|'finished'|'merchandise';unit:string;min_stock:number;sellable:boolean;quantity:string;confidence:string;version:string;cents:number|null;last_count_at:string|null;areas:string[]};
 type Plan={id:string;product_id:string;name:string;target:number;shift:string;date:string;actual:string|null;areas:string[]};
-type Move={id:string;type:string;occurred_at:string;display_name:string;name:string;delta:number;unit:string};
+type Move={id:string;type:string;occurred_at:string;display_name:string;name:string;delta:number;unit:string;reason:string|null};
 type Summary={cents:string;sales:number;trend:{day:string;cents:string}[];alerts:{name:string;quantity:string;min_stock:number}[];discrepancies:number;production:{actual:string|null;records:number}};
 type Pending={key:string;path:string;body:unknown};
 const money=(c:number|string)=>new Intl.NumberFormat('es-PE',{style:'currency',currency:'PEN'}).format(Number(c)/100);
@@ -26,17 +26,18 @@ const salesNav=[['inicio','Nueva venta',ShoppingCart],['historial','Mis registro
 function Panel({title,children,sub}:{title:string;children:ReactNode;sub?:string}){return <section className="panel"><div className="panel-heading"><h2>{title}</h2>{sub&&<p className="muted">{sub}</p>}</div>{children}</section>}
 function Badge({p}:{p:Product}){return <span className={'status '+(p.confidence!=='recorded'?'warning':Number(p.quantity)===0?'danger':Number(p.quantity)<=p.min_stock?'warning':'ok')}>{p.confidence!=='recorded'?'Cantidad por verificar':Number(p.quantity)===0?'Agotado':Number(p.quantity)<=p.min_stock?'Stock bajo':'Registrado'}</span>}
 async function read<T>(path:string):Promise<T>{const r=await fetch('/api/v1/'+path,{cache:'no-store'});const d=await r.json();if(r.status===401){window.location.assign('/login');throw Error('Sesión vencida');}if(!r.ok)throw Error(d.message||'Error de consulta');return d;}
-export default function Workspace({user,root,section}:{user:User;root:string;section:string}){
+export default function Workspace({user,root,section,bodegaCatalog=false}:{user:User;root:string;section:string;bodegaCatalog?:boolean}){
  const owner=user.role==='owner',seller=user.role==='seller',nav=owner?adminNav:seller?salesNav:productionNav;
  const [products,setProducts]=useState<Product[]>([]),[plans,setPlans]=useState<Plan[]>([]),[moves,setMoves]=useState<Move[]>([]),[summary,setSummary]=useState<Summary|null>(null);
  const [loading,setLoading]=useState(true),[busy,setBusy]=useState(false),[error,setError]=useState(''),[notice,setNotice]=useState(''),[menu,setMenu]=useState(false),[search,setSearch]=useState('');
  const [counts,setCounts]=useState<Record<string,number>>({}),[payment,setPayment]=useState(''),[selected,setSelected]=useState(''),[actual,setActual]=useState(''),[date,setDate]=useState(''),[shift,setShift]=useState('day'),[afterCount,setAfterCount]=useState(false);
  const [pending,setPending]=useState<Pending|null>(null);
  const [todayKey,setTodayKey]=useState(''),[ordersUpdated,setOrdersUpdated]=useState(false),[ordersError,setOrdersError]=useState(false);
+ const [salesDate,setSalesDate]=useState<string|null>(null);
  const storage='universal-pending-'+user.id;
- const reload=useCallback(async()=>{
+ const reload=useCallback(async(afterRefresh?:string)=>{
   setLoading(true);setError('');
-  try{const [p,m,pl,s]=await Promise.all([read<Product[]>('products'),read<Move[]>('inventory/movements'),seller?Promise.resolve([]):read<Plan[]>('production/plans'),owner?read<Summary>('reports/summary'):Promise.resolve(null)]);setProducts(p);setMoves(m);setPlans(pl);setTodayKey(today());setOrdersUpdated(!seller);setOrdersError(false);setSummary(s);}catch(e){setError(e instanceof Error?e.message:'Error de conexión');}finally{setLoading(false);}
+  try{const [p,m,pl,s]=await Promise.all([read<Product[]>('products'),seller?Promise.resolve([]):read<Move[]>('inventory/movements'),seller?Promise.resolve([]):read<Plan[]>('production/plans'),owner?read<Summary>('reports/summary'):Promise.resolve(null)]);setProducts(p);setMoves(m);setPlans(pl);setTodayKey(today());setOrdersUpdated(!seller);setOrdersError(false);setSummary(s);if(afterRefresh)setError(afterRefresh);}catch(e){setError(e instanceof Error?e.message:'Error de conexión');}finally{setLoading(false);}
  },[owner,seller]);
  useEffect(()=>{setDate(today());try{const p=sessionStorage.getItem(storage);if(p)setPending(JSON.parse(p));}catch{}void reload();},[reload,storage]);
  // Refresh plans without unmounting the worker's form or resetting its quantities.
@@ -70,9 +71,30 @@ export default function Workspace({user,root,section}:{user:User;root:string;sec
    const r=await fetch('/api/v1/'+op.path,{method:'POST',headers:{'Content-Type':'application/json','Idempotency-Key':op.key},body:JSON.stringify(op.body)});
    const d=await r.json();
    if(r.status===401){window.location.assign('/login');return;}
-   if(!r.ok){if(r.status<500){clearPending();if(d.code==='PRICE_CHANGED'){setCounts({});void reload();}}throw Error(d.message||'No se pudo confirmar');}
-   clearPending();setCounts({});setActual('');setAfterCount(false);setNotice('Registro confirmado.'+(d.warnings?.length?' '+d.warnings.join(' · '):'')+(d.totalCents?' Total: '+money(d.totalCents):''));await reload();
-  }catch(e){setError((e instanceof Error?e.message:'Error de red')+'. Si quedó una operación pendiente, utiliza Reintentar.');}finally{setBusy(false);}
+   if(!r.ok){
+    const message=d.message||'No se pudo confirmar el registro.';
+    if(r.status>=500)throw Error(message);
+    clearPending();
+    if(d.code==='STALE_SALE_PAYMENT'||d.code==='SALE_NOT_CONFIRMED'){
+     await reload(message);
+    }else if(d.code==='STALE_COUNT'){
+     await reload('El saldo cambió durante el conteo. Revisa la cantidad actualizada y vuelve a contar.');
+    }else if(d.code==='PRICE_CHANGED'){
+     setCounts({});
+     await reload(message);
+    }else{
+     setError(message);
+    }
+    return;
+   }
+   clearPending();setCounts({});if(op.path==='sales')setPayment('');setActual('');setAfterCount(false);
+   let confirmation='Registro confirmado.';
+   if(op.path.endsWith('/payment-method'))confirmation='Medio de pago corregido.';
+   else if(op.path.endsWith('/reverse'))confirmation='Venta anulada.';
+   else if(op.path==='inventory/waste')confirmation='Merma registrada.';
+   setNotice(confirmation+(d.warnings?.length?' '+d.warnings.join(' · '):'')+(d.totalCents?' Total: '+money(d.totalCents):''));
+   await reload();
+  }catch(e){setError(e instanceof Error?e.message:'Error de red.');}finally{setBusy(false);}
  }
  async function signOut(){if(pending){setError('Resuelve la operación pendiente antes de salir.');return;}const r=await fetch('/api/v1/auth/logout',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'});if(r.ok)window.location.assign('/login');else setError('No se pudo cerrar sesión.');}
  const kind=section==='recepcion'?'receipt':section==='consumo'?'depletion':'sale';
@@ -85,7 +107,7 @@ export default function Workspace({user,root,section}:{user:User;root:string;sec
  const finished=products.filter(p=>p.kind==='finished'&&(owner||productionAreas(p.areas).some(a=>productionAreas(user.areas).includes(a))));
  function productionForm(isPlan:boolean){return <Panel title={isPlan?'¿Qué preparar hoy?':'Registrar cantidad preparada'} sub={isPlan?'Indica lo que debe preparar cada turno. Esto no aumenta las existencias.':'Opcional: anota solamente lo que realmente se preparó.'}><form onSubmit={e=>{e.preventDefault();void send(isPlan?'production/plans':'production/records',{productId:selected,date,shift,[isPlan?'target':'actual']:Number(actual),...(!isPlan?{planId:plans.find(p=>p.product_id===selected&&p.shift===shift&&p.date===date)?.id??null,afterCount}:{})});}}><label>Producto<select required value={selected} onChange={e=>{setSelected(e.target.value);setAfterCount(false);}}><option value="">Seleccionar</option>{finished.map(p=><option value={p.id} key={p.id}>{p.name}{isPlan?' · '+areaLabel(p.areas):''}</option>)}</select></label><div className="form-grid"><label>Fecha<input type="date" required min={isPlan?todayKey:undefined} max={isPlan?undefined:todayKey} value={date} onChange={e=>setDate(e.target.value)}/></label><label>Turno<select value={shift} onChange={e=>setShift(e.target.value)}><option value="day">Día</option><option value="night">Noche</option></select></label></div>{isPlan&&selected&&<p className="simple-help">{productionAreas(finished.find(p=>p.id===selected)?.areas??[]).length?'Lo verán: '+areaLabel(finished.find(p=>p.id===selected)?.areas??[]):'Este producto no tiene área de producción. Asígnala en Productos y precios.'} {!productionAreas(finished.find(p=>p.id===selected)?.areas??[]).length&&<Link className="simple-text-link" href="/admin/catalogo">Configurar producto</Link>}</p>}<label>{isPlan?'Cantidad solicitada':'Cantidad preparada en este registro'}<input type="number" min="0" max="100000" step="1" required value={actual} onChange={e=>setActual(e.target.value)}/></label>{!isPlan&&finished.find(p=>p.id===selected)?.last_count_at&&<label className="check"><input type="checkbox" checked={afterCount} onChange={e=>setAfterCount(e.target.checked)}/>La producción indicada es posterior al último conteo físico.</label>}<button className="primary" disabled={busy||!!pending||!selected||actual===''||!date||(isPlan&&!productionAreas(finished.find(p=>p.id===selected)?.areas??[]).length)}>{isPlan?'Enviar pedido de producción':'Guardar cantidad preparada'}</button></form></Panel>}
  function planList(){return <Panel title="Pedidos enviados" sub="Pedidos de hoy y próximas fechas, con el área que los recibe."><div className="plan-grid">{plans.map(p=><div className="product-card" key={p.id}><div className="product-top"><span className="small muted">{p.date} · {p.shift==='day'?'Día':'Noche'}</span><span className={'status '+(p.actual===null?'warning':'ok')}>{p.actual===null?'Sin cantidad anotada':'Cantidad anotada'}</span></div><h3>{p.name}</h3><p className="small muted">{areaLabel(p.areas)}{!productionAreas(p.areas).length&&<> · <Link href="/admin/catalogo">Asignar área</Link></>}</p><div className="plan-numbers"><div><small>Pedido</small><strong>{p.target}</strong></div><div><small>Preparado</small><strong>{p.actual??'—'}</strong></div></div></div>)}</div>{!plans.length&&<p className="empty">Todavía no hay pedidos de hoy ni próximos.</p>}</Panel>}
- function history(){return <Panel title={owner?'Últimos movimientos':'Mis últimos movimientos'} sub="Hasta 100 líneas recientes; todas las cantidades tienen trazabilidad."><div className="table-wrap"><table><thead><tr><th>Producto</th><th>Operación</th><th>Cantidad</th><th>Responsable</th><th>Fecha</th></tr></thead><tbody>{moves.map((m,i)=><tr key={m.id+'-'+i}><td>{m.name}</td><td>{types[m.type]??m.type}</td><td className={m.delta>0?'lime':'muted'}>{m.delta>0?'+':''}{m.delta} {m.unit}</td><td>{m.display_name}</td><td>{new Date(m.occurred_at).toLocaleString('es-PE',{timeZone:'America/Lima',dateStyle:'short',timeStyle:'short'})}</td></tr>)}</tbody></table>{!moves.length&&<p className="empty">No se encontraron movimientos.</p>}</div></Panel>}
+ function history(){return <Panel title={owner?'Últimos movimientos':'Mis últimos movimientos'} sub="Hasta 100 líneas recientes; todas las cantidades tienen trazabilidad."><div className="table-wrap"><table><thead><tr><th>Producto</th><th>Operación</th><th>Cantidad</th><th>Responsable</th><th>Fecha</th></tr></thead><tbody>{moves.map((m,i)=><tr key={m.id+'-'+i}><td>{m.name}</td><td>{types[m.type]??m.type}{m.reason&&<small>{m.reason}</small>}</td><td className={m.delta>0?'lime':'muted'}>{m.delta>0?'+':''}{m.delta} {m.unit}</td><td>{m.display_name}</td><td>{new Date(m.occurred_at).toLocaleString('es-PE',{timeZone:'America/Lima',dateStyle:'short',timeStyle:'short'})}</td></tr>)}</tbody></table>{!moves.length&&<p className="empty">No se encontraron movimientos.</p>}</div></Panel>}
  function stockTable(){return <Panel title="Existencias registradas" sub="Los saldos de elaborados pueden no reflejar disponibilidad física."><label className="search"><Search size={18}/><input aria-label="Buscar inventario" placeholder="Buscar SKU o nombre" value={search} onChange={e=>setSearch(e.target.value)}/></label><div className="table-wrap"><table><thead><tr><th>Producto / SKU</th><th>Categoría</th><th>Saldo</th><th>Mínimo</th><th>Precio</th><th>Estado</th></tr></thead><tbody>{products.filter(show).map(p=><tr key={p.id}><td><b>{p.name}</b><small>{p.sku}</small></td><td>{category[p.kind]}</td><td>{p.confidence==='recorded'?p.quantity+' '+p.unit:'N/D'}</td><td>{p.min_stock}</td><td>{p.cents===null?'—':money(p.cents)}</td><td><Badge p={p}/></td></tr>)}</tbody></table></div></Panel>}
  function alertList(){return <Panel title="Alertas de reposición">{summary?.alerts.length?summary.alerts.map(a=><div className="line" key={a.name}><span className="alert-label"><AlertTriangle size={18}/><span>{a.name}<small>Mínimo: {a.min_stock}</small></span></span><b className="warning-text">{a.quantity}</b></div>):<p className="empty">No hay alertas registradas.</p>}<p className="muted small">Los elaborados pendientes de conciliación se muestran aparte.</p></Panel>}
  function dashboard(){const s=summary;if(!s)return <Panel title="Resumen no disponible"><p className="empty">No se pudieron consultar las métricas. Actualiza la información.</p></Panel>;const max=Math.max(1,...(s?.trend.map(x=>Number(x.cents))??[]));return <><div className="kpis">{[{name:'Ventas registradas hoy',value:money(s?.cents??0),sub:'No equivale a cobros conciliados'},{name:'Operaciones de venta',value:s?.sales??0,sub:'Confirmadas'},{name:'Producción registrada',value:s?.production.actual??'N/D',sub:'No incluye registros omitidos'},{name:'Alertas / conciliación',value:(s?.alerts.length??0)+' / '+(s?.discrepancies??0),sub:'Requieren atención'}].map(k=><div className="panel kpi" key={k.name}><span className="muted small">{k.name}</span><strong>{k.value}</strong><small>{k.sub}</small></div>)}</div><div className="dashboard-grid"><Panel title="Ventas · últimos 7 días" sub="Importe registrado; fechas sin registros no se inventan."><div className="bars">{s?.trend.map(x=><div key={x.day}><strong>{money(x.cents)}</strong><span style={{height:Math.max(3,Number(x.cents)/max*125)}}/><small>{x.day.slice(5)}</small></div>)}</div>{!s?.trend.length&&<p className="empty">Sin ventas registradas todavía.</p>}</Panel>{alertList()}</div></>}
@@ -99,7 +121,7 @@ export default function Workspace({user,root,section}:{user:User;root:string;sec
  {owner&&section==='inventario/detalle/bodega'&&<InventoryTable key="bodega" products={products} demo={false} area="bodega"/>}
  {owner&&section==='inventario/detalle/taller'&&<InventoryTable key="taller" products={products} demo={false} area="taller"/>}
  {owner&&section==='configuracion'&&<OwnerSettings/>}
- {owner&&section==='ventas'&&<OwnerSales summary={summary}/>} 
+ {owner&&section==='ventas'&&<OwnerSales date={salesDate??todayKey} onDateChange={setSalesDate} busy={busy||!!pending} send={send}/>}
  {owner&&section==='inventario-demo'&&<InventoryTable key="demo" products={[]} demo={true}/>}
  {owner&&section==='alertas'&&<OwnerPurchases products={products}/>}
  {!owner&&!seller&&section==='consumo'&&<WorkerOrderNotice plans={plans} root={root} today={todayKey} failed={ordersError}/>}
@@ -107,7 +129,7 @@ export default function Workspace({user,root,section}:{user:User;root:string;sec
  {owner&&section==='produccion'&&<>{productionForm(true)}{planList()}</>}
  {!owner&&!seller&&section==='inicio'&&<WorkerOrders plans={plans} products={products} today={todayKey} updated={ordersUpdated} failed={ordersError} root={root} busy={busy||!!pending} send={send}/>}
  {!owner&&!seller&&section==='registro'&&<><WorkerOrderNotice plans={plans} root={root} today={todayKey} failed={ordersError}/>{productionForm(false)}</>}
- {section==='historial'&&history()}
- {owner&&['catalogo','usuarios','conciliacion'].includes(section)&&<AdminTools section={section} products={products} userId={user.id} busy={busy||!!pending} send={send} reload={reload}/>}
+ {section==='historial'&&(seller?<SalesHistory own/>:history())}
+ {owner&&['catalogo','usuarios','conciliacion'].includes(section)&&<AdminTools key={section+':'+bodegaCatalog} section={section} products={products} userId={user.id} busy={busy||!!pending} send={send} reload={reload} bodegaCatalog={bodegaCatalog}/>}
  </>}</div></main>{owner&&<OwnerMobileNav active={active} onMore={()=>setMenu(x=>!x)}/>} {!owner&&<nav className="worker-bottom-nav" aria-label="Navegación rápida">{nav.map(([slug,label,Icon])=><Link key={slug} href={slug==='inicio'?root:root+'/'+slug} className={section===slug?'active':''} aria-current={section===slug?'page':undefined}><Icon size={23}/><span>{slug==='inicio'&&!seller?'Pedidos':slug==='consumo'?'Insumos':slug==='registro'?'Preparado':slug==='historial'?'Historial':label}</span></Link>)}</nav>}</div>;
 }

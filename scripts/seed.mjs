@@ -1,14 +1,17 @@
 import pg from 'pg';
 import {randomBytes,scryptSync} from 'node:crypto';
-import {readFile} from 'node:fs/promises';
+import {migrate} from './migrate.mjs';
 const password=process.env.DEMO_PASSWORD;
 if(!password || password.length<12 || password.startsWith('replace-')) throw Error('Set a local DEMO_PASSWORD of at least 12 characters');
 if(process.env.NODE_ENV==='production') throw Error('Demo seed prohibited in production');
-const pool=new pg.Pool({connectionString:process.env.DATABASE_URL});
-const db=await pool.connect();
+const connectionString=process.env.DATABASE_URL;
+if(!connectionString)throw Error('Configura DATABASE_URL antes de crear los datos de demostración.');
+const pool=new pg.Pool({connectionString});
+let db;
 try {
+ await migrate(pool);
+ db=await pool.connect();
  await db.query('BEGIN');
- await db.query(await readFile(new URL('../db/001_core.sql',import.meta.url),'utf8'));
  const users=[['dueno','Dueño demo','owner',['bakery','pastry','sales']],['panadero','Panadero demo','baker',['bakery']],['pastelero','Pastelero demo','pastry',['pastry']],['ayudante','Ayudante demo','helper',['bakery','pastry']],['vendedora','Vendedora demo','seller',['sales']]];
  let owner;
  for(const [username,name,role,areas] of users){
@@ -37,4 +40,4 @@ try {
   if(price!==null) await db.query('INSERT INTO product_prices(product_id,cents) VALUES($1,$2)',[id,price]);
  }
  await db.query('COMMIT'); console.log('Demo creada. Usuarios: dueno, panadero, pastelero, ayudante, vendedora. Contraseña local configurada.');
-} catch(e){await db.query('ROLLBACK');throw e;} finally{db.release();await pool.end();}
+} catch(e){if(db)await db.query('ROLLBACK');throw e;} finally{db?.release();await pool.end();}
