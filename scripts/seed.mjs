@@ -1,9 +1,10 @@
 import pg from 'pg';
 import {randomBytes,scryptSync} from 'node:crypto';
 import {migrate} from './migrate.mjs';
+import {canSeedDemo} from '../lib/demo-seed.mjs';
 const password=process.env.DEMO_PASSWORD;
 if(!password || password.length<12 || password.startsWith('replace-')) throw Error('Set a local DEMO_PASSWORD of at least 12 characters');
-if(process.env.NODE_ENV==='production') throw Error('Demo seed prohibited in production');
+if(!canSeedDemo(process.env))throw Error('El seed requiere un entorno local o la base de demostración aislada de Render.');
 const connectionString=process.env.DATABASE_URL;
 if(!connectionString)throw Error('Configura DATABASE_URL antes de crear los datos de demostración.');
 const pool=new pg.Pool({connectionString});
