@@ -2,9 +2,10 @@ import {NextRequest,NextResponse} from 'next/server';
 import {db} from '@/lib/db';
 import {allowedOrigins,isAllowedOrigin} from '@/lib/origins.mjs';
 import {session,login,logout,home} from '@/lib/auth';
-import {DomainError,fail,assert,atomic,inventory,sell,plan,reportProduction,isOwner,production} from '@/lib/operations';
+import {DomainError,fail,assert,atomic,inventory,sell,plan,reportProduction,isOwner,production,validDate} from '@/lib/operations';
 import {localDate} from '@/lib/rules.mjs';
-import {createProduct,changePrice,countStock,createUser,setUserStatus} from '@/lib/admin';
+import {productionAreas} from '@/lib/production-view.mjs';
+import {createProduct,changePrice,countStock,createUser,setUserStatus,changeProductionAreas} from '@/lib/admin';
 export const runtime='nodejs';
 export const dynamic='force-dynamic';
 type Context={params:Promise<{path:string[]}>};
@@ -32,6 +33,7 @@ export async function POST(req:NextRequest,ctx:Context){
   const result=await atomic(u,key,{path,body:b},async c=>{
    if(path==='products')return createProduct(c,u,b);
    if(/^products\/[^/]+\/prices$/.test(path))return changePrice(c,u,path.split('/')[1],b);
+   if(/^products\/[^/]+\/production-areas$/.test(path))return changeProductionAreas(c,u,path.split('/')[1],b);
    if(path==='stock-counts')return countStock(c,u,b);
    if(path==='inventory/receipts')return inventory(c,u,'receipt',b);
    if(path==='inventory/depletions')return inventory(c,u,'depletion',b);
@@ -51,12 +53,19 @@ export async function GET(req:NextRequest,ctx:Context){
   if(path==='users'){isOwner(u);const q=await db.query('SELECT id,username,display_name,role,areas,active FROM users ORDER BY display_name');return json(q.rows);}
   if(path==='stock-counts'){isOwner(u);const q=await db.query('SELECT c.id,p.name,c.counted,c.ledger_before,c.reason,c.created_at FROM stock_counts c JOIN products p ON p.id=c.product_id ORDER BY c.created_at DESC LIMIT 100');return json(q.rows);}
   if(path==='products'){
-   const q=await db.query("SELECT p.id,p.sku,p.name,p.kind,p.unit,p.min_stock,p.sellable,b.quantity,b.confidence,b.version,pr.cents,(SELECT max(c.created_at) FROM stock_counts c WHERE c.product_id=p.id) AS last_count_at FROM products p JOIN stock_balances b ON b.product_id=p.id LEFT JOIN product_prices pr ON pr.product_id=p.id AND pr.effective_to IS NULL WHERE p.active AND ($1 OR p.areas && $2::text[]) AND ($3=false OR p.sellable) ORDER BY p.name",[u.role==='owner',u.areas,u.role==='seller']);
+   const q=await db.query("SELECT p.id,p.sku,p.name,p.kind,p.unit,p.areas,p.min_stock,p.sellable,b.quantity,b.confidence,b.version,pr.cents,(SELECT max(c.created_at) FROM stock_counts c WHERE c.product_id=p.id) AS last_count_at FROM products p JOIN stock_balances b ON b.product_id=p.id LEFT JOIN product_prices pr ON pr.product_id=p.id AND pr.effective_to IS NULL WHERE p.active AND ($1 OR p.areas && $2::text[]) AND ($3=false OR p.sellable) ORDER BY p.name",[u.role==='owner',u.areas,u.role==='seller']);
    return json(q.rows);
   }
   if(path==='production/plans'){
    if(!production(u))fail(403,'FORBIDDEN','No tienes permiso.');
-   const q=await db.query("SELECT pl.id,pl.product_id,p.name,pl.target,pl.shift,pl.operational_date::text AS date, (SELECT sum(actual)::text FROM production_records r WHERE r.product_id=pl.product_id AND r.operational_date=pl.operational_date AND r.shift=pl.shift) AS actual FROM production_plans pl JOIN products p ON p.id=pl.product_id WHERE pl.active AND pl.operational_date=$1 AND ($2 OR p.areas && $3::text[]) ORDER BY pl.shift,p.name",[localDate(),u.role==='owner',u.areas]);
+   // Include upcoming requests, not only today's date. Explicit date is available for history.
+   const requested=req.nextUrl.searchParams.get('date');
+   if(requested!==null&&!validDate(requested))fail(400,'INVALID','Fecha inválida.');
+   const q=await db.query(`SELECT pl.id,pl.product_id,p.name,p.areas,pl.target,pl.shift,pl.operational_date::text AS date,
+     (SELECT sum(actual)::text FROM production_records r WHERE r.product_id=pl.product_id AND r.operational_date=pl.operational_date AND r.shift=pl.shift) AS actual
+     FROM production_plans pl JOIN products p ON p.id=pl.product_id
+     WHERE pl.active AND p.active AND (($1::date IS NULL AND pl.operational_date >= $2::date) OR pl.operational_date=$1::date)
+     AND ($3 OR p.areas && $4::text[]) ORDER BY pl.operational_date,pl.shift,p.name`,[requested,localDate(),u.role==='owner',productionAreas(u.areas)]);
    return json(q.rows);
   }
   if(path==='inventory/movements'){

@@ -4,6 +4,7 @@ import {db} from './db';
 import type {User} from './auth';
 import {assert,fail,isOwner,uuid,quantity} from './operations';
 import {lowStock} from './rules.mjs';
+import {productionAreas} from './production-view.mjs';
 const areaSet=['bakery','pastry','sales'];
 const roleSet=['owner','baker','pastry','helper','seller'];
 const validAreas=(x:any)=>Array.isArray(x)&&x.length>0&&x.length<=3&&new Set(x).size===x.length&&x.every(a=>areaSet.includes(a));
@@ -14,11 +15,18 @@ export async function createProduct(c:PoolClient,u:User,b:any){
  isOwner(u);assert(str(b.sku,40)&&/^[A-Z0-9_-]+$/.test(b.sku)&&str(b.name,120)&&str(b.unit,40)&&['ingredient','finished','merchandise'].includes(b.kind)&&validAreas(b.areas)&&quantity(b.minStock,true)&&typeof b.sellable==='boolean','Datos de producto inválidos.');
  assert(!(b.kind==='ingredient'&&b.sellable),'Los insumos del Taller no se venden directamente. Crea un SKU de mercadería para Bodega.');
  assert(b.sellable?validPrice(b.priceCents):b.priceCents==null,'Precio inválido.');assert(!b.sellable||b.areas.includes('sales'),'Producto vendible requiere área ventas.');
+ if(b.kind==='finished')assert(productionAreas(b.areas).length>0,'Selecciona quién prepara el producto: Panadería o Pastelería.');
  const r=await c.query('INSERT INTO products(sku,name,kind,unit,areas,min_stock,sellable) VALUES($1,$2,$3,$4,$5,$6,$7) ON CONFLICT(sku) DO NOTHING RETURNING id',[b.sku,b.name.trim(),b.kind,b.unit.trim(),b.areas,b.minStock,b.sellable]);
  if(!r.rowCount)fail(409,'SKU_EXISTS','El código ya existe.');
  const id=r.rows[0].id;await c.query('INSERT INTO stock_balances(product_id) VALUES($1)',[id]);
  if(b.sellable)await c.query('INSERT INTO product_prices(product_id,cents) VALUES($1,$2)',[id,b.priceCents]);
  await audit(c,u,'product.create',id,{sku:b.sku});return {id};
+}
+export async function changeProductionAreas(c:PoolClient,u:User,id:string,b:any){
+ isOwner(u);assert(uuid(id)&&Array.isArray(b.areas)&&b.areas.length>0&&b.areas.length<=2&&new Set(b.areas).size===b.areas.length&&b.areas.every((a:unknown)=>a==='bakery'||a==='pastry'),'Elige Panadería, Pastelería o ambas.');
+ const p=(await c.query('SELECT kind,active,areas FROM products WHERE id=$1 FOR UPDATE',[id])).rows[0];if(!p||!p.active||p.kind!=='finished')fail(404,'PRODUCT_NOT_FOUND','Producto elaborado no encontrado.');
+ const next=[...p.areas.filter((a:string)=>a!=='bakery'&&a!=='pastry'),...b.areas];
+ await c.query('UPDATE products SET areas=$2 WHERE id=$1',[id,next]);await audit(c,u,'product.production_areas',id,{before:p.areas,after:next});return {id};
 }
 export async function changePrice(c:PoolClient,u:User,id:string,b:any){
  isOwner(u);assert(uuid(id)&&validPrice(b.priceCents),'Precio inválido.');

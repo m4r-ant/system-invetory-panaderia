@@ -2,6 +2,7 @@ import type {PoolClient} from 'pg';
 import {db} from './db';
 import {digest,type User} from './auth';
 import {lineTotal,nextStock,lowStock,localDate} from './rules.mjs';
+import {productionAreas} from './production-view.mjs';
 export class DomainError extends Error{constructor(public status:number,public code:string,message:string){super(message);}}
 export const fail=(status:number,code:string,message:string):never=>{throw new DomainError(status,code,message);};
 export const assert=(ok:unknown,message:string)=>{if(!ok)fail(400,'INVALID',message);};
@@ -89,6 +90,8 @@ export async function sell(c:PoolClient,u:User,body:any){
 export async function plan(c:PoolClient,u:User,b:any){
  isOwner(u);assert(uuid(b.productId)&&quantity(b.target,true)&&validDate(b.date)&&validShift(b.shift),'Plan inválido.');
  const p=await lockProducts(c,[{productId:b.productId,quantity:1}]);assert(p.get(b.productId)?.kind==='finished'&&p.get(b.productId)?.active,'Producto elaborado requerido.');
+ assert(b.date>=localDate(),'El pedido debe ser para hoy o una fecha futura.');
+ assert(productionAreas(p.get(b.productId)!.areas).length>0,'Asigna el producto a Panadería o Pastelería en Productos y precios antes de enviar el pedido.');
  const prev=await c.query('UPDATE production_plans SET active=false WHERE product_id=$1 AND operational_date=$2 AND shift=$3 AND active RETURNING id',[b.productId,b.date,b.shift]);
  const r=await c.query('INSERT INTO production_plans(product_id,created_by,operational_date,shift,target,supersedes_id) VALUES($1,$2,$3,$4,$5,$6) RETURNING id',[b.productId,u.id,b.date,b.shift,b.target,prev.rows[0]?.id??null]);
  return {id:r.rows[0].id};
@@ -97,7 +100,7 @@ export async function reportProduction(c:PoolClient,u:User,b:any){
  if(!production(u))fail(403,'FORBIDDEN','No tienes permiso.');
  assert(uuid(b.productId)&&quantity(b.actual,true)&&validDate(b.date)&&validShift(b.shift),'Registro inválido.');
  const lines=[{productId:b.productId,quantity:b.actual}],products=await lockProducts(c,lines),p=products.get(b.productId)!;
- assert(p.kind==='finished'&&p.active&&inArea(u,p),'Producto elaborado autorizado requerido.');
+ assert(p.kind==='finished'&&p.active&&(u.role==='owner'||productionAreas(p.areas).some(a=>productionAreas(u.areas).includes(a))),'Producto elaborado autorizado requerido.');
  // First slice only allows current operational date; late reports need reconciliation workflow.
  if(b.date!==localDate())fail(409,'LATE_RECORD','Registro histórico requiere revisión del administrador.');
  const count=(await c.query('SELECT max(created_at) AS at FROM stock_counts WHERE product_id=$1 AND (created_at AT TIME ZONE \'America/Lima\')::date=$2',[b.productId,b.date])).rows[0].at;
