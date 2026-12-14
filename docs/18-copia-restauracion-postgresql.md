@@ -1,5 +1,19 @@
 # Copia y restauración de PostgreSQL
 
+## Respaldo cifrado programable
+
+Instala `pg_dump` de la versión principal del servidor PostgreSQL y `age`. En un equipo seguro, genera una identidad `age` y guarda su clave privada fuera del servidor de la aplicación. Configura únicamente su clave pública X25519 (`age1…`) como `BACKUP_AGE_RECIPIENT`. Configura `BACKUP_DIR` con una carpeta existente fuera del proyecto, en un volumen distinto al que contiene la base. Da acceso a esa carpeta solo a la cuenta que ejecutará la copia y a quien pueda restaurarla.
+
+Con `DATABASE_URL`, `BACKUP_DIR` y `BACKUP_AGE_RECIPIENT` disponibles en el entorno, ejecuta `node scripts/backup.mjs`. En una instalación que carga esas variables desde `.env.local`, puedes ejecutar `npm run db:backup`. El archivo `.dump.age` aparece cuando PostgreSQL y el cifrado terminan correctamente. El proceso devuelve un error si falla cualquiera de los dos.
+
+Programa esa misma llamada una vez al día desde el Programador de tareas de Windows o el planificador del servidor. Usa la raíz del proyecto como directorio de trabajo, comprueba el código de salida y verifica que la última copia tenga la fecha esperada. Define cuánto tiempo conservar los archivos según cuánto historial necesite recuperar el negocio.
+
+Antes de usar datos reales, prueba una copia en una base vacía e independiente. En el equipo autorizado para restaurar, descifra con `age --decrypt -i <identidad> -o <archivo.dump> <archivo.dump.age>` dentro de un directorio protegido. Usa `pg_restore --list <archivo.dump>` y después `pg_restore --dbname <base-de-prueba> --single-transaction --no-owner --no-privileges <archivo.dump>`. Comprueba los conteos y algunos registros, y elimina el archivo descifrado cuando termines.
+
+Para comprobar el flujo completo en local, ejecuta `npm run build` seguido de `npm run test:security`. Necesitas `age`, `age-keygen`, `pg_dump` y `pg_restore` en `PATH` y un PostgreSQL local con permisos para crear bases de prueba. La prueba crea una base de origen y otra de restauración con nombres aleatorios y comprueba también el segundo factor del administrador.
+
+## Copia manual para una prueba local
+
 Esta prueba usa el servicio `db` de Docker Compose y crea una base de restauración con nombre propio. Ejecuta los comandos en PowerShell desde la raíz del proyecto. Para el piloto, identifica primero la base de origen que contiene los datos de demostración.
 
 ## Guardar una copia

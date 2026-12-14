@@ -1,13 +1,11 @@
 'use client';
 import {useEffect,useState,type FormEvent} from 'react';
 import Link from 'next/link';
-import {AlertCircle,ArrowRight,CheckCircle,ChevronRight,ClipboardList,History,House,Menu,Package,Plus,Search,Settings,ShoppingCart,Truck,Users,Wheat,type LucideIcon} from 'lucide-react';
+import {AlertCircle,ChevronRight,ClipboardList,History,Mail,House,Menu,Package,Plus,Search,Settings,ShoppingCart,Truck,Users,Wheat,type LucideIcon} from 'lucide-react';
 import {productsInSection,type InventorySection} from '@/lib/inventory-sections.mjs';
 import {purchases,stockState} from '@/lib/owner-view.mjs';
 
 type Product={id:string;sku:string;name:string;kind:string;unit:string;quantity:string;confidence:string;version:string;min_stock:number;sellable:boolean;cents:number|null};
-type Plan={id:string;name:string;target:number;shift:string;actual:string|null};
-type Summary={cents:string;sales:number;discrepancies:number};
 type PaymentMethod='cash'|'yape'|null;
 type PaymentChange={id:string;previous:PaymentMethod;next:PaymentMethod;reason:string;changed_at:string;actor:string};
 type ReturnedProduct={productId:string;quantity:number};
@@ -27,24 +25,6 @@ const productHref=(p:Product)=>'/admin/inventario/'+(p.kind==='ingredient'?'tall
 
 function Action({href,title,description,icon:Icon}:{href:string;title:string;description:string;icon:LucideIcon}){
  return <Link href={href} className="simple-action"><span className="simple-icon"><Icon size={23}/></span><span><strong>{title}</strong><small>{description}</small></span><ChevronRight size={18} aria-hidden="true"/></Link>;
-}
-function SaleHero({summary}:{summary:Summary|null}){
- return <Link href="/admin/ventas" className="simple-sales-hero"><span>Ventas de hoy</span><strong>{summary?money(summary.cents):'Sin información'}</strong><span>{summary?summary.sales+' ventas registradas':'Actualiza para consultar las ventas'}</span><small>Ver ventas <ArrowRight size={16}/></small></Link>;
-}
-export function OwnerHome({summary,products,plans}:{summary:Summary|null;products:Product[];plans:Plan[]}){
- const buy=purchases(products),check=products.filter(p=>stockState(p)==='check');
- return <div className="simple-page">
-  <div className="simple-heading"><div><h2>Así va tu negocio hoy</h2><p>Lo importante, en un solo lugar.</p></div></div>
-  <div className="simple-overview"><SaleHero summary={summary}/>
-   <Link href="/admin/alertas" className="simple-stat"><span className="simple-icon warn"><Package size={24}/></span><strong>{buy.length}</strong><span>Productos para comprar</span><small>Ver lista de compras</small></Link>
-   <Link href="/admin/produccion" className="simple-stat"><span className="simple-icon"><Wheat size={24}/></span><strong>{plans.length}</strong><span>Pedidos de producción hoy</span><small>Ver qué preparar</small></Link>
-  </div>
-  <section className="panel simple-panel"><div className="simple-section-head"><h2>Necesitan tu atención</h2><Link href="/admin/alertas" className="simple-text-link">Lista de compras <ArrowRight size={16}/></Link></div>
-   {buy.length===0?<p className="simple-good"><CheckCircle size={20}/> No hay productos registrados bajo el mínimo.</p>:<div className="simple-list">{buy.slice(0,5).map(p=><Link key={p.id} href={productHref(p)} className="simple-list-row"><span className="simple-icon warn"><AlertCircle size={21}/></span><span><strong>{p.name}</strong><small>Quedan {units(p)}</small></span><span className="simple-state buy">Comprar pronto</span><ChevronRight size={17}/></Link>)}</div>}
-   {check.length>0&&<Link className="simple-check" href="/admin/conciliacion"><AlertCircle size={20}/><span><strong>{check.length} productos por verificar</strong><small>Cuenta lo que realmente hay antes de confirmar cantidades.</small></span><ChevronRight size={18}/></Link>}
-  </section>
-  <section><h2 className="simple-section-title">Acciones rápidas</h2><div className="simple-actions"><Action href="/admin/recepcion" title="Registrar productos recibidos" description="Cuando llega mercadería o insumos" icon={Truck}/><Action href="/admin/inventario" title="Ver inventario" description="Bodega y Taller" icon={Package}/><Action href="/admin/produccion" title="Pedir producción" description="Qué preparar en cada turno" icon={ClipboardList}/><Action href="/admin/ventas" title="Ver ventas" description="Consulta lo registrado" icon={ShoppingCart}/></div></section>
- </div>;
 }
 export function OwnerPurchases({products}:{products:Product[]}){
  const buy=purchases(products);
@@ -262,6 +242,6 @@ export function OwnerSales({date,onDateChange,busy,send}:{date:string;onDateChan
  return <div className="simple-page"><div className="simple-heading"><div><h2>Mis ventas</h2><p>Consulta lo que se ha registrado en la tienda.</p></div><Link href="/admin/ventas/nueva" className="primary"><Plus size={19}/> Registrar venta</Link></div><DailySalesPanel date={date} onDateChange={onDateChange}/>
  <SalesHistory busy={busy} send={send}/><Action href="/admin/reportes" title="Ver reportes" description="Tendencia de los últimos siete días" icon={History}/></div>;
 }
-export function OwnerSettings(){return <div className="simple-page"><div className="simple-heading"><div><h2>Configuración</h2><p>Opciones que no necesitas utilizar todos los días.</p></div></div><div className="simple-actions"><Action href="/admin/usuarios" title="Trabajadores" description="Crear y administrar accesos" icon={Users}/><Action href="/admin/catalogo" title="Productos y precios" description="Añadir artículos y actualizar precios" icon={Settings}/><Action href="/admin/conciliacion" title="Revisar cantidades" description="Registrar un conteo y corregir diferencias" icon={ClipboardList}/><Action href="/admin/historial" title="Entradas y salidas" description="Revisar el historial de cambios" icon={History}/></div></div>;}
+export function OwnerSettings(){return <div className="simple-page"><div className="simple-actions"><Action href="/admin/anuncios" title="Anuncios por correo" description="Redactar y revisar correos de prueba" icon={Mail}/><Action href="/admin/usuarios" title="Trabajadores" description="Crear y administrar accesos" icon={Users}/><Action href="/admin/catalogo" title="Productos y precios" description="Añadir artículos y actualizar precios" icon={Settings}/><Action href="/admin/conciliacion" title="Revisar cantidades" description="Registrar un conteo y corregir diferencias" icon={ClipboardList}/><Action href="/admin/historial" title="Entradas y salidas" description="Revisar el historial de cambios" icon={History}/></div></div>;}
 const mobileItems:{id:string;name:string;href:string;icon:LucideIcon}[]=[{id:'inicio',name:'Inicio',href:'/admin',icon:House},{id:'inventario',name:'Inventario',href:'/admin/inventario',icon:Package},{id:'ventas',name:'Ventas',href:'/admin/ventas',icon:ShoppingCart},{id:'produccion',name:'Producción',href:'/admin/produccion',icon:Wheat}];
 export function OwnerMobileNav({active,onMore}:{active:string;onMore:()=>void}){return <nav className="owner-bottom-nav" aria-label="Accesos rápidos">{mobileItems.map(({id,name,href,icon:Icon})=><Link key={id} href={href} className={active===id?'active':''} aria-current={active===id?'page':undefined}><Icon size={22}/><span>{name}</span></Link>)}<button type="button" onClick={onMore} className={active==='configuracion'||active==='reportes'?'active':''}><Menu size={22}/><span>Más</span></button></nav>;}

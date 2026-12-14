@@ -4,8 +4,11 @@ import Link from 'next/link';
 import {Package,LayoutDashboard,ShoppingCart,ClipboardList,Truck,History,Bell,ChartNoAxesCombined,LogOut,Menu,Search,Plus,Minus,AlertTriangle,CheckCircle,Users,Settings,ClipboardCheck} from 'lucide-react';
 import type {User} from '@/lib/auth';
 import AdminTools from './AdminTools';
+import Announcements from './Announcements';
+import type {AnnouncementInbox} from '@/lib/announcement-mail';
 import InventoryTable from './InventoryTable';
-import {OwnerHome,OwnerInventory,OwnerSettings,OwnerSales,OwnerPurchases,OwnerMobileNav,SalesHistory} from './OwnerSimple';
+import OwnerDashboard, {SalesTrend} from './OwnerDashboard';
+import {OwnerInventory,OwnerSettings,OwnerSales,OwnerPurchases,OwnerMobileNav,SalesHistory} from './OwnerSimple';
 import {ownerSection} from '@/lib/owner-view.mjs';
 import {localDate} from '@/lib/rules.mjs';
 import {productionAreas,areaLabel} from '@/lib/production-view.mjs';
@@ -34,15 +37,19 @@ export default function Workspace({user,root,section,bodegaCatalog=false}:{user:
  const [pending,setPending]=useState<Pending|null>(null);
  const [todayKey,setTodayKey]=useState(''),[ordersUpdated,setOrdersUpdated]=useState(false),[ordersError,setOrdersError]=useState(false);
  const [salesDate,setSalesDate]=useState<string|null>(null);
+ const [announcementMail,setAnnouncementMail]=useState<AnnouncementInbox>({mail:[],gmailDraftsEnabled:false});
+ const announcements=owner&&section==='anuncios';
  const storage='universal-pending-'+user.id;
  const reload=useCallback(async(afterRefresh?:string)=>{
   setLoading(true);setError('');
-  try{const [p,m,pl,s]=await Promise.all([read<Product[]>('products'),seller?Promise.resolve([]):read<Move[]>('inventory/movements'),seller?Promise.resolve([]):read<Plan[]>('production/plans'),owner?read<Summary>('reports/summary'):Promise.resolve(null)]);setProducts(p);setMoves(m);setPlans(pl);setTodayKey(today());setOrdersUpdated(!seller);setOrdersError(false);setSummary(s);if(afterRefresh)setError(afterRefresh);}catch(e){setError(e instanceof Error?e.message:'Error de conexión');}finally{setLoading(false);}
- },[owner,seller]);
+  try{
+   if(announcements){setAnnouncementMail(await read<AnnouncementInbox>('announcements'));if(afterRefresh)setError(afterRefresh);return;}
+   const [p,m,pl,s]=await Promise.all([read<Product[]>('products'),seller?Promise.resolve([]):read<Move[]>('inventory/movements'),seller?Promise.resolve([]):read<Plan[]>('production/plans'),owner?read<Summary>('reports/summary'):Promise.resolve(null)]);setProducts(p);setMoves(m);setPlans(pl);setTodayKey(today());setOrdersUpdated(!seller);setOrdersError(false);setSummary(s);if(afterRefresh)setError(afterRefresh);}catch(e){setError(e instanceof Error?e.message:'Error de conexión');}finally{setLoading(false);}
+ },[owner,seller,announcements]);
  useEffect(()=>{setDate(today());try{const p=sessionStorage.getItem(storage);if(p)setPending(JSON.parse(p));}catch{}void reload();},[reload,storage]);
  // Refresh plans without unmounting the worker's form or resetting its quantities.
  useEffect(()=>{
-  if(seller)return;
+  if(seller||announcements)return;
   let disposed=false,inFlight=false;
   const controller=new AbortController();
   async function refreshOrders(){
@@ -60,7 +67,7 @@ export default function Workspace({user,root,section,bodegaCatalog=false}:{user:
   window.addEventListener('focus',onFocus);document.addEventListener('visibilitychange',onFocus);
   void refreshOrders();
   return ()=>{disposed=true;controller.abort();window.clearInterval(interval);window.removeEventListener('focus',onFocus);document.removeEventListener('visibilitychange',onFocus);};
- },[seller,section]);
+ },[seller,section,announcements]);
  const show=(p:Product)=>[p.name,p.sku,p.unit].join(' ').toLowerCase().includes(search.toLowerCase());
  const clearPending=()=>{sessionStorage.removeItem(storage);setPending(null);};
  async function send(path:string,body:unknown,retry?:Pending){
@@ -75,7 +82,7 @@ export default function Workspace({user,root,section,bodegaCatalog=false}:{user:
     const message=d.message||'No se pudo confirmar el registro.';
     if(r.status>=500)throw Error(message);
     clearPending();
-    if(d.code==='STALE_SALE_PAYMENT'||d.code==='SALE_NOT_CONFIRMED'){
+    if(d.code==='STALE_SALE_PAYMENT'||d.code==='SALE_NOT_CONFIRMED'||d.code==='GMAIL_DRAFT_UNCERTAIN'){
      await reload(message);
     }else if(d.code==='STALE_COUNT'){
      await reload('El saldo cambió durante el conteo. Revisa la cantidad actualizada y vuelve a contar.');
@@ -92,11 +99,19 @@ export default function Workspace({user,root,section,bodegaCatalog=false}:{user:
    if(op.path.endsWith('/payment-method'))confirmation='Medio de pago corregido.';
    else if(op.path.endsWith('/reverse'))confirmation='Venta anulada.';
    else if(op.path==='inventory/waste')confirmation='Merma registrada.';
+   else if(op.path==='announcements')confirmation='Anuncio guardado en el buzón de prueba.';
+   else if(op.path.endsWith('/gmail-draft'))confirmation='Borrador creado en la cuenta de Gmail de prueba.';
    setNotice(confirmation+(d.warnings?.length?' '+d.warnings.join(' · '):'')+(d.totalCents?' Total: '+money(d.totalCents):''));
    await reload();
   }catch(e){setError(e instanceof Error?e.message:'Error de red.');}finally{setBusy(false);}
  }
- async function signOut(){if(pending){setError('Resuelve la operación pendiente antes de salir.');return;}const r=await fetch('/api/v1/auth/logout',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'});if(r.ok)window.location.assign('/login');else setError('No se pudo cerrar sesión.');}
+ async function signOut(){
+  try{
+   const response=await fetch('/api/v1/auth/logout',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'});
+   if(!response.ok)throw Error('No se pudo cerrar sesión.');
+   window.location.assign('/login');
+  }catch{setError('No se pudo cerrar sesión. Inténtalo nuevamente.');}
+ }
  const kind=section==='recepcion'?'receipt':section==='consumo'?'depletion':'sale';
  const cartProducts=products.filter(p=>kind==='receipt'||(kind==='depletion'?p.kind==='ingredient':p.sellable&&p.cents!==null));
  const cart=cartProducts.filter(p=>(counts[p.id]||0)>0),total=cart.reduce((s,p)=>s+(p.cents??0)*counts[p.id],0);
@@ -110,26 +125,39 @@ export default function Workspace({user,root,section,bodegaCatalog=false}:{user:
  function history(){return <Panel title={owner?'Últimos movimientos':'Mis últimos movimientos'} sub="Hasta 100 líneas recientes; todas las cantidades tienen trazabilidad."><div className="table-wrap"><table><thead><tr><th>Producto</th><th>Operación</th><th>Cantidad</th><th>Responsable</th><th>Fecha</th></tr></thead><tbody>{moves.map((m,i)=><tr key={m.id+'-'+i}><td>{m.name}</td><td>{types[m.type]??m.type}{m.reason&&<small>{m.reason}</small>}</td><td className={m.delta>0?'lime':'muted'}>{m.delta>0?'+':''}{m.delta} {m.unit}</td><td>{m.display_name}</td><td>{new Date(m.occurred_at).toLocaleString('es-PE',{timeZone:'America/Lima',dateStyle:'short',timeStyle:'short'})}</td></tr>)}</tbody></table>{!moves.length&&<p className="empty">No se encontraron movimientos.</p>}</div></Panel>}
  function stockTable(){return <Panel title="Existencias registradas" sub="Los saldos de elaborados pueden no reflejar disponibilidad física."><label className="search"><Search size={18}/><input aria-label="Buscar inventario" placeholder="Buscar SKU o nombre" value={search} onChange={e=>setSearch(e.target.value)}/></label><div className="table-wrap"><table><thead><tr><th>Producto / SKU</th><th>Categoría</th><th>Saldo</th><th>Mínimo</th><th>Precio</th><th>Estado</th></tr></thead><tbody>{products.filter(show).map(p=><tr key={p.id}><td><b>{p.name}</b><small>{p.sku}</small></td><td>{category[p.kind]}</td><td>{p.confidence==='recorded'?p.quantity+' '+p.unit:'N/D'}</td><td>{p.min_stock}</td><td>{p.cents===null?'—':money(p.cents)}</td><td><Badge p={p}/></td></tr>)}</tbody></table></div></Panel>}
  function alertList(){return <Panel title="Alertas de reposición">{summary?.alerts.length?summary.alerts.map(a=><div className="line" key={a.name}><span className="alert-label"><AlertTriangle size={18}/><span>{a.name}<small>Mínimo: {a.min_stock}</small></span></span><b className="warning-text">{a.quantity}</b></div>):<p className="empty">No hay alertas registradas.</p>}<p className="muted small">Los elaborados pendientes de conciliación se muestran aparte.</p></Panel>}
- function dashboard(){const s=summary;if(!s)return <Panel title="Resumen no disponible"><p className="empty">No se pudieron consultar las métricas. Actualiza la información.</p></Panel>;const max=Math.max(1,...(s?.trend.map(x=>Number(x.cents))??[]));return <><div className="kpis">{[{name:'Ventas registradas hoy',value:money(s?.cents??0),sub:'No equivale a cobros conciliados'},{name:'Operaciones de venta',value:s?.sales??0,sub:'Confirmadas'},{name:'Producción registrada',value:s?.production.actual??'N/D',sub:'No incluye registros omitidos'},{name:'Alertas / conciliación',value:(s?.alerts.length??0)+' / '+(s?.discrepancies??0),sub:'Requieren atención'}].map(k=><div className="panel kpi" key={k.name}><span className="muted small">{k.name}</span><strong>{k.value}</strong><small>{k.sub}</small></div>)}</div><div className="dashboard-grid"><Panel title="Ventas · últimos 7 días" sub="Importe registrado; fechas sin registros no se inventan."><div className="bars">{s?.trend.map(x=><div key={x.day}><strong>{money(x.cents)}</strong><span style={{height:Math.max(3,Number(x.cents)/max*125)}}/><small>{x.day.slice(5)}</small></div>)}</div>{!s?.trend.length&&<p className="empty">Sin ventas registradas todavía.</p>}</Panel>{alertList()}</div></>}
+ function reports(){
+  if(!summary)return <Panel title="Resumen no disponible"><p className="empty">No se pudieron consultar las métricas. Actualiza la información.</p></Panel>;
+  const metrics=[
+   {name:'Ventas registradas hoy',value:money(summary.cents),sub:'Importe registrado'},
+   {name:'Operaciones de venta',value:summary.sales,sub:'Confirmadas'},
+   {name:'Producción registrada',value:summary.production.actual??'N/D',sub:'Cantidades anotadas'},
+   {name:'Alertas / conciliación',value:summary.alerts.length+' / '+summary.discrepancies,sub:'Requieren atención'},
+  ];
+  return <div className="reports-layout">
+   <div className="kpis">{metrics.map(metric=><section className="panel kpi" key={metric.name}><h2>{metric.name}</h2><strong>{metric.value}</strong><p>{metric.sub}</p></section>)}</div>
+   <div className="dashboard-grid"><SalesTrend summary={summary} today={todayKey} showReportLink={false}/>{alertList()}</div>
+  </div>;
+ }
  const active=owner?ownerSection(section):section;
- const detailTitles:Record<string,string>={recepcion:'Registrar productos recibidos',conciliacion:'Revisar cantidades',historial:'Entradas y salidas',alertas:'Compras pendientes',catalogo:'Productos y precios',usuarios:'Trabajadores','ventas/nueva':'Registrar venta','inventario/detalle/bodega':'Detalle de Bodega','inventario/detalle/taller':'Detalle de Taller'};
+ const detailTitles:Record<string,string>={anuncios:'Anuncios por correo',recepcion:'Registrar productos recibidos',conciliacion:'Revisar cantidades',historial:'Entradas y salidas',alertas:'Compras pendientes',catalogo:'Productos y precios',usuarios:'Trabajadores','ventas/nueva':'Registrar venta','inventario/detalle/bodega':'Detalle de Bodega','inventario/detalle/taller':'Detalle de Taller'};
  const title=(owner?detailTitles[section]:undefined)??nav.find(n=>n[0]===active)?.[1]??'Inicio';
- return <div className={'shell '+(owner?'owner-shell':seller?'worker-shell seller-shell':'worker-shell')}><aside className={'sidebar '+(menu?'open':'')}><div className="brand"><span className="brand-icon"><Package size={22}/></span><div><b>UNIVERSAL</b><small>PANADERÍA</small></div></div><nav aria-label="Navegación principal">{nav.map(([slug,label,Icon])=><Link key={slug} href={slug==='inicio'?root:root+'/'+slug} onClick={()=>setMenu(false)} className={active===slug?'active':''} aria-current={active===slug?'page':undefined}><Icon size={18}/>{label}</Link>)}</nav><div className="profile"><div className="avatar">{user.display_name.slice(0,1)}</div><div><b>{user.display_name}</b><small>{roleNames[user.role]}</small></div><button title="Cerrar sesión" aria-label="Cerrar sesión" onClick={()=>void signOut()}><LogOut size={18}/></button></div></aside><main className="main"><header className="topbar"><button className="menu-btn" onClick={()=>setMenu(x=>!x)} aria-expanded={menu} aria-label="Abrir navegación"><Menu size={22}/></button><div><span className="muted small">Universal / {roleNames[user.role]}</span><h1>{title}</h1></div><button className="secondary" onClick={()=>void reload()} disabled={loading||busy}>Actualizar</button></header><div className={'content '+(owner&&(section.startsWith('inventario/detalle/')||section==='inventario-demo')?'inventory-content':'')}>{process.env.NODE_ENV!=='production'&&<p className="demo-note">Modo de prueba · No usar para ventas reales.</p>}{pending&&<div className="notice pending" role="status"><AlertTriangle size={20}/><div><b>Operación pendiente de confirmación</b><p>Reintenta exactamente la misma solicitud para evitar duplicados.</p><button className="secondary" disabled={busy} onClick={()=>void send(pending.path,pending.body,pending)}>Reintentar operación</button></div></div>}{error&&<p role="alert" className="notice error">{error}</p>}{notice&&<p role="status" className="notice success"><CheckCircle size={18}/>{notice}</p>}{loading?<p className="empty">Cargando información…</p>:<>
- {owner&&section==='inicio'&&<OwnerHome summary={summary} products={products} plans={plans.filter(p=>p.date===todayKey)}/>}
- {owner&&section==='reportes'&&<>{dashboard()}{history()}</>}
+ return <div className={'shell '+(owner?(section==='inicio'?'owner-shell owner-home':'owner-shell'):seller?'worker-shell seller-shell':'worker-shell')}><aside className={'sidebar '+(menu?'open':'')}><div className="brand"><span className="brand-icon"><Package size={22}/></span><div><b>UNIVERSAL</b><small>PANADERÍA</small></div></div><nav aria-label="Navegación principal">{nav.map(([slug,label,Icon])=><Link key={slug} href={slug==='inicio'?root:root+'/'+slug} onClick={()=>setMenu(false)} className={active===slug?'active':''} aria-current={active===slug?'page':undefined}><Icon size={18}/>{label}</Link>)}</nav><div className="profile"><div className="avatar">{user.display_name.slice(0,1)}</div><div><b>{user.display_name}</b><small>{roleNames[user.role]}</small></div><button title="Cerrar sesión" aria-label="Cerrar sesión" onClick={()=>void signOut()}><LogOut size={18}/></button></div></aside><main className="main"><header className="topbar"><button className="menu-btn" onClick={()=>setMenu(x=>!x)} aria-expanded={menu} aria-label="Abrir navegación"><Menu size={22}/></button><div><span className="muted small">Universal / {roleNames[user.role]}</span><h1>{title}</h1></div><button className="secondary" onClick={()=>void reload()} disabled={loading||busy}>Actualizar</button></header><div className={'content '+(owner&&(section.startsWith('inventario/detalle/')||section==='inventario-demo')?'inventory-content':'')}>{process.env.NODE_ENV!=='production'&&<p className="demo-note">Modo de prueba · No usar para ventas reales.</p>}{pending&&<div className="notice pending" role="status"><AlertTriangle size={20}/><div><b>Operación pendiente de confirmación</b><p>Reintenta exactamente la misma solicitud para evitar duplicados.</p><button className="secondary" disabled={busy} onClick={()=>void send(pending.path,pending.body,pending)}>Reintentar operación</button></div></div>}{error&&<p role="alert" className="notice error">{error}</p>}{notice&&<p role="status" className="notice success"><CheckCircle size={18}/>{notice}</p>}{loading?<p className="empty">Cargando información…</p>:<>
+ {owner&&section==='inicio'&&<OwnerDashboard summary={summary} products={products} plans={plans.filter(p=>p.date===todayKey)} today={todayKey}/>}
+ {owner&&section==='reportes'&&<>{reports()}{history()}</>}
  {owner&&(section==='inventario/bodega'||section==='inventario/taller')&&<OwnerInventory key={section} products={products} area={section.endsWith('taller')?'taller':'bodega'} busy={busy||!!pending} send={send}/>}
  {owner&&section==='inventario/detalle/bodega'&&<InventoryTable key="bodega" products={products} demo={false} area="bodega"/>}
  {owner&&section==='inventario/detalle/taller'&&<InventoryTable key="taller" products={products} demo={false} area="taller"/>}
  {owner&&section==='configuracion'&&<OwnerSettings/>}
+ {announcements&&<Announcements {...announcementMail} busy={busy||!!pending} send={send}/>}
  {owner&&section==='ventas'&&<OwnerSales date={salesDate??todayKey} onDateChange={setSalesDate} busy={busy||!!pending} send={send}/>}
  {owner&&section==='inventario-demo'&&<InventoryTable key="demo" products={[]} demo={true}/>}
  {owner&&section==='alertas'&&<OwnerPurchases products={products}/>}
  {!owner&&!seller&&section==='consumo'&&<WorkerOrderNotice plans={plans} root={root} today={todayKey} failed={ordersError}/>}
  {(owner&&['recepcion','ventas/nueva'].includes(section)||seller&&section==='inicio'||!owner&&!seller&&section==='consumo')&&<div className={'operation-grid '+(!owner?'worker-operation':'')}>{basket()}</div>}
- {owner&&section==='produccion'&&<>{productionForm(true)}{planList()}</>}
+ {owner&&section==='produccion'&&<div className="production-layout">{productionForm(true)}{planList()}</div>}
  {!owner&&!seller&&section==='inicio'&&<WorkerOrders plans={plans} products={products} today={todayKey} updated={ordersUpdated} failed={ordersError} root={root} busy={busy||!!pending} send={send}/>}
  {!owner&&!seller&&section==='registro'&&<><WorkerOrderNotice plans={plans} root={root} today={todayKey} failed={ordersError}/>{productionForm(false)}</>}
  {section==='historial'&&(seller?<SalesHistory own/>:history())}
- {owner&&['catalogo','usuarios','conciliacion'].includes(section)&&<AdminTools key={section+':'+bodegaCatalog} section={section} products={products} userId={user.id} busy={busy||!!pending} send={send} reload={reload} bodegaCatalog={bodegaCatalog}/>}
+ {owner&&['catalogo','usuarios','conciliacion'].includes(section)&&<div className={section==='catalogo'?'settings-layout catalog-layout':'settings-layout'}><AdminTools key={section+':'+bodegaCatalog} section={section} products={products} userId={user.id} busy={busy||!!pending} send={send} reload={reload} bodegaCatalog={bodegaCatalog}/></div>}
  </>}</div></main>{owner&&<OwnerMobileNav active={active} onMore={()=>setMenu(x=>!x)}/>} {!owner&&<nav className="worker-bottom-nav" aria-label="Navegación rápida">{nav.map(([slug,label,Icon])=><Link key={slug} href={slug==='inicio'?root:root+'/'+slug} className={section===slug?'active':''} aria-current={section===slug?'page':undefined}><Icon size={23}/><span>{slug==='inicio'&&!seller?'Pedidos':slug==='consumo'?'Insumos':slug==='registro'?'Preparado':slug==='historial'?'Historial':label}</span></Link>)}</nav>}</div>;
 }

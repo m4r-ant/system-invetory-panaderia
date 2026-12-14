@@ -9,8 +9,10 @@
     "typecheck": "tsc --noEmit",
     "test": "node --test tests/*.test.mjs",
     "db:migrate": "node --env-file=.env.local scripts/migrate.mjs",
+    "db:backup": "node --env-file=.env.local scripts/backup.mjs",
     "db:seed": "node --env-file=.env.local scripts/seed.mjs",
     "test:integration": "node --env-file=.env.local scripts/smoke.mjs --demo",
+    "test:security": "node --env-file=.env.local tests/security.integration.mjs",
     "test:e2e": "node --env-file=.env.local scripts/e2e.mjs",
     "db:reset-demo-passwords": "node --env-file=.env.local scripts/reset-demo-passwords.mjs --confirm-demo"
   },

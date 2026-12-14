@@ -36,6 +36,18 @@ jobs:
       - run: npm ci
       - run: npm run typecheck
       - run: npm test
+      - name: Instalar herramientas de respaldo
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y age postgresql-client-16
+      - name: Probar MFA y recuperación sobre bases aisladas
+        run: |
+          npm run build
+          export PATH="/usr/lib/postgresql/16/bin:$PATH"
+          node tests/security.integration.mjs
+        env:
+          DATABASE_URL: postgresql://universal:local_ci_only@127.0.0.1:5432/universal
+          NEXT_TELEMETRY_DISABLED: '1'
       - run: npx playwright install --with-deps chromium
       - name: Probar venta, recepción y conteo en Chromium
         run: node scripts/e2e.mjs

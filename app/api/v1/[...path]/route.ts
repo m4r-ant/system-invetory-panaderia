@@ -5,6 +5,9 @@ import {session,login,logout,home} from '@/lib/auth';
 import {DomainError,fail,assert,atomic,inventory,sell,reverseSale,plan,reportProduction,isOwner,production,validDate} from '@/lib/operations';
 import {localDate} from '@/lib/rules.mjs';
 import {productionAreas} from '@/lib/production-view.mjs';
+import {announcementLimits} from '@/lib/announcement-mail';
+import {exportAnnouncementDraft} from '@/lib/announcement-gmail';
+import {gmailDraftSettings} from '@/lib/gmail-drafts.mjs';
 import {createProduct,changePrice,countStock,createUser,setUserStatus,changeProductionAreas,correctSalePayment} from '@/lib/admin';
 export const runtime='nodejs';
 export const dynamic='force-dynamic';
@@ -23,13 +26,32 @@ export async function POST(req:NextRequest,ctx:Context){
    const username=b.username.trim().toLowerCase();
    const tries=await db.query("INSERT INTO login_attempts(username_key,attempts,window_start) VALUES(encode(sha256(convert_to($1,'UTF8')),'hex'),1,now()) ON CONFLICT(username_key) DO UPDATE SET attempts=CASE WHEN login_attempts.window_start<now()-interval '15 minutes' THEN 1 ELSE LEAST(login_attempts.attempts+1,1000) END,window_start=CASE WHEN login_attempts.window_start<now()-interval '15 minutes' THEN now() ELSE login_attempts.window_start END RETURNING attempts",[username]);
    if(tries.rows[0].attempts>10)fail(429,'RATE_LIMIT','Demasiados intentos. Intenta nuevamente más tarde.');
-   const u=await login(username,b.password);if(!u)return json({message:'Credenciales inválidas.'},401);await db.query("DELETE FROM login_attempts WHERE username_key=encode(sha256(convert_to($1,'UTF8')),'hex')",[username]);return json({user:u,home:home(u.role)});}
-  const u=await session();if(!u)return json({message:'Inicia sesión.'},401);
+   const u=await login(username,b.password,b.otp);
+   if(!u)return json({message:'Credenciales inválidas.'},401);
+   if(u==='mfa_required')return json({code:'MFA_REQUIRED',message:'Ingresa el código de tu aplicación de autenticación.'},401);
+   if(u==='mfa_invalid')return json({code:'MFA_INVALID',message:'El código no es válido o ya fue usado. Usa el siguiente código.'},401);
+   if(u==='mfa_unconfigured')return json({message:'Falta configurar el segundo factor de esta cuenta. Contacta al responsable del sistema.'},403);
+   await db.query("DELETE FROM login_attempts WHERE username_key=encode(sha256(convert_to($1,'UTF8')),'hex')",[username]);return json({user:u,home:home(u.role)});}
   if(path==='auth/logout'){await logout();return json({ok:true});}
+  const u=await session();if(!u)return json({message:'Inicia sesión.'},401);
   // Credentials are never included in the idempotency record or browser pending storage.
   if(path==='users')return json(await createUser(u,b),201);
   if(/^users\/[^/]+\/status$/.test(path))return json(await setUserStatus(u,path.split('/')[1],b));
+  if(/^announcements\/[^/]+\/gmail-draft$/.test(path))return json(await exportAnnouncementDraft(u,path.split('/')[1],b.fictional));
   const key=req.headers.get('idempotency-key');
+  if(path==='announcements'){
+   isOwner(u);
+   assert(Object.keys(b).every(field=>field==='subject'||field==='message'),'El buzón de prueba usa un destinatario fijo.');
+   const subject=typeof b.subject==='string'?b.subject.trim():'';
+   const message=typeof b.message==='string'?b.message.trim():'';
+   assert(subject&&subject.length<=announcementLimits.subject&&!/[\r\n\0]/.test(subject),'Ingresa un asunto válido de hasta 120 caracteres.');
+   assert(message&&message.length<=announcementLimits.message&&!message.includes('\0'),'Ingresa un mensaje válido de hasta 4000 caracteres.');
+   const result=await atomic(u,key,{path,subject,message},async c=>{
+    const {rows:[row]}=await c.query('INSERT INTO announcement_outbox(author_id,subject,message) VALUES($1,$2,$3) RETURNING id',[u.id,subject,message]);
+    return {id:row.id};
+   });
+   return json(result,201);
+  }
   const result=await atomic(u,key,{path,body:b},async c=>{
    if(path==='products')return createProduct(c,u,b);
    if(/^products\/[^/]+\/prices$/.test(path))return changePrice(c,u,path.split('/')[1],b);
@@ -53,6 +75,11 @@ export async function GET(req:NextRequest,ctx:Context){
   const u=await session();if(!u)return json({message:'Inicia sesión.'},401);
   const path=(await ctx.params).path.join('/');
   if(path==='me')return json(u);
+  if(path==='announcements'){
+   isOwner(u);
+   const {rows}=await db.query('SELECT id,subject,message,created_at,gmail_attempted_at,gmail_draft_id FROM announcement_outbox ORDER BY created_at DESC,id DESC LIMIT 50');
+   return json({mail:rows,gmailDraftsEnabled:!!gmailDraftSettings(process.env)});
+  }
   if(path==='users'){isOwner(u);const q=await db.query('SELECT id,username,display_name,role,areas,active FROM users ORDER BY display_name');return json(q.rows);}
   if(path==='stock-counts'){isOwner(u);const q=await db.query('SELECT c.id,p.name,c.counted,c.ledger_before,c.reason,c.created_at FROM stock_counts c JOIN products p ON p.id=c.product_id ORDER BY c.created_at DESC LIMIT 100');return json(q.rows);}
   if(path==='products'){

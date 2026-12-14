@@ -77,3 +77,24 @@ Bodega: /admin/inventario/bodega. Taller: /admin/inventario/taller. Clasificaci�
 
 ## Gestión simplificada V2
 Inicio centrado en el dueño, inventario sencillo con entradas y conteos, lista de compras, ventas recientes, configuración y navegación móvil. Detalles en [documentación V2](docs/16-gestion-simplificada-v2.md). Sin cambios SQL. Compilación y pruebas de navegador deben verificarse antes de aprobar la entrega.
+## Seguridad del despliegue
+
+- Configura `APP_ORIGIN` con el origen HTTPS público. El proxy o alojamiento debe manejar el certificado, redirigir HTTP a HTTPS y mantener el puerto de Next.js fuera del acceso directo de Internet.
+- Aplica `node scripts/migrate.mjs` con `DATABASE_URL` disponible en el entorno antes de activar esta versión. Si cargas las variables desde `.env.local`, usa `npm run db:migrate`. En producción, cada administrador requiere una clave propia en `OWNER_MFA_SECRETS`, un objeto JSON que relaciona el usuario con su clave TOTP. Usa el almacén de secretos del alojamiento. Los administradores volverán a iniciar sesión con el segundo factor.
+- Para generar una clave, ejecuta en privado `node -e "const a='ABCDEFGHIJKLMNOPQRSTUVWXYZ234567'; console.log(Array.from(require('node:crypto').randomBytes(32), n=>a[n&31]).join(''))"`. Añádela manualmente en la aplicación autenticadora como clave basada en tiempo, SHA-1, seis dígitos y 30 segundos. Verifica el acceso del administrador antes de abrir el sistema al personal. Guarda un método de recuperación administrativo seguro. Si se pierde el autenticador, sustituye la clave, revoca las sesiones de la cuenta y verifica el acceso con el nuevo dispositivo.
+- Para el límite adicional de acceso, configura en el proxy o alojamiento un límite por IP sobre la ruta de inicio de sesión. El límite por cuenta sigue activo en la aplicación.
+- [Respaldo cifrado y restauración de prueba](docs/18-copia-restauracion-postgresql.md).
+
+## Anuncios por correo
+
+Entra como administrador y abre **Configuración → Anuncios por correo**. Redacta un asunto y un mensaje ficticios. **Guardar en buzón de prueba** conserva el anuncio en PostgreSQL para revisarlo luego. El buzón muestra un remitente y destinatario fijos bajo `panaderia.test`. Aplica primero las migraciones (`npm run db:migrate` en local).
+
+El simulador actual funciona sin variables de correo ni credenciales. Se ejecuta dentro de la app, sin transporte SMTP ni peticiones a un proveedor.
+
+### Exportar un borrador a Gmail de prueba
+
+1. Usa una cuenta de prueba `@gmail.com` o una cuenta `@utec.edu.pe` si UTEC permite autorizar la aplicación. En Google Cloud, habilita Gmail API, configura el consentimiento OAuth en modo de prueba y añade esa cuenta como usuario de prueba. Crea un cliente OAuth. Para la autorización inicial, puedes usar el [OAuth 2.0 Playground de Google](https://developers.google.com/oauthplayground) con tus propias credenciales y su URI de redirección autorizada. Concede `https://www.googleapis.com/auth/gmail.compose` y `https://www.googleapis.com/auth/userinfo.email`, con acceso sin conexión para obtener un token de actualización. El permiso `gmail.compose` es restringido. Usa este flujo solo con tu cuenta de prueba.
+2. Configura `GMAIL_TEST_EMAIL` con la dirección exacta de esa cuenta. En `.env.local` asigna `GMAIL_CLIENT_ID`, `GMAIL_CLIENT_SECRET` y `GMAIL_REFRESH_TOKEN`. Para un servidor futuro usa su gestor de secretos. Mantén estos valores en el servidor, fuera de Git y sin el prefijo `NEXT_PUBLIC_`.
+3. Aplica las migraciones, pon `GMAIL_DRAFTS_ENABLED=true` en `.env.local` y reinicia la app. Desde un anuncio guardado, confirma que contiene datos ficticios y elige **Crear borrador en Gmail de prueba**. El servidor comprueba la cuenta autorizada y crea un borrador cuyo remitente es `GMAIL_TEST_EMAIL`, sin destinatarios. El proyecto solo integra la creación de borradores. Si Gmail no confirma si se creó, revisa Borradores en esa cuenta antes de repetir la operación.
+
+Para una cuenta `@gmail.com` o `@utec.edu.pe` ya existente no necesitas comprar un dominio para crear borradores. UTEC puede bloquear el consentimiento OAuth de aplicaciones externas. La configuración del consentimiento y la posible verificación OAuth de Google son independientes del dominio de correo. Google puede expirar el token de actualización a los siete días cuando la app externa está en modo de prueba. Con `GMAIL_DRAFTS_ENABLED=false` solo se usa el buzón local.
