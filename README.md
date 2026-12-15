@@ -1,15 +1,15 @@
 # Universal Panadería
 Sistema interno de inventario y operaciones para una panadería, pastelería y bodega de una sola tienda.
 
-**Estado:** análisis y diseño integral + primera base de implementación web y API. No probado ni listo para operación comercial. Repositorio privado.
+**Estado:** MVP de uso interno. La demo local usa un catálogo ficticio y una base desechable. La compilación, 28 pruebas unitarias y la prueba de integración pasaron con PostgreSQL 16. El repositorio es privado.
 
 ## Inicio local (desarrollo)
 Requisitos: Node.js >=20.6, npm, Docker Compose. Clonar el repo y abrir terminal en raíz.
 ```bash
 cp .env.example .env.local
 # Editar DEMO_PASSWORD en .env.local: contraseña local de al menos 12 caracteres.
-docker compose up -d db
-npm install
+docker compose --env-file .env.local up -d db
+npm ci
 npm run db:seed
 npm run dev
 ```
@@ -19,7 +19,18 @@ npm run typecheck
 npm test
 npm run build
 ```
-Las 9 pruebas unitarias de reglas pasaron en Node 22.16.0. Typecheck, build, SQL y ejecución de la app aún pendientes; no hay lockfile. Con servidor demo activo en otra terminal, ejecutar npm run test:integration (crea datos ficticios en BD descartable). Resolver cualquier error antes de usar datos reales.
+Con el servidor de desarrollo activo, ejecuta `npm run test:integration`. La prueba verifica permisos, recepción, idempotencia, ventas simultáneas, precios y conciliación. Crea datos ficticios en una base local desechable.
+
+## Recorrido para mostrar el proyecto
+
+Usa únicamente la base local con el catálogo ficticio del seed.
+
+1. Ingresa como **dueno** y revisa cómo el inventario separa Bodega y Taller.
+2. Ingresa como **vendedora** y registra una venta ficticia de agua mineral. Comprueba la operación en el historial de ventas.
+3. Vuelve a entrar como **dueno**, recarga el inventario y comprueba que la cantidad descontada se conserva.
+4. Ejecuta la prueba de integración para comprobar permisos, movimientos y ventas simultáneas en una base descartable.
+
+Si PostgreSQL ya ocupa el puerto 5432, configura `DB_HOST_PORT=5433` y cambia a `:5433` en `DATABASE_URL` dentro de `.env.local`. Usa el mismo comando de Compose que aparece arriba.
 
 ## Páginas
 Dueño: /admin, /admin/inventario, /admin/recepcion, /admin/produccion, /admin/ventas, /admin/historial, /admin/alertas, /admin/reportes. Producción: /panaderia, /pasteleria, /ayudante y sus subrutas consumo/registro/historial. Ventas: /ventas e historial. Catálogo, usuarios y conciliación: alta de productos, precios, alta/estado de cuentas y conteo físico aprobado por dueño; funciones avanzadas pendientes. Cada rol tiene acceso a su espacio y API autorizada.
