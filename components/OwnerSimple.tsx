@@ -2,15 +2,16 @@
 import {useEffect,useState,type FormEvent} from 'react';
 import Link from 'next/link';
 import {AlertCircle,ChevronRight,ClipboardList,History,Mail,House,Menu,Package,Plus,Search,Settings,ShoppingCart,Truck,Users,Wheat,type LucideIcon} from 'lucide-react';
+import {CashSessions} from './CashRegister';
 import {productsInSection,type InventorySection} from '@/lib/inventory-sections.mjs';
 import {purchases,stockState} from '@/lib/owner-view.mjs';
 
-type Product={id:string;sku:string;name:string;kind:string;unit:string;quantity:string;confidence:string;version:string;min_stock:number;sellable:boolean;cents:number|null};
+type Product={id:string;sku:string;name:string;kind:string;unit:string;quantity:string;confidence:string;version:string;min_stock:number;sellable:boolean;cents:number|null;low_at:string|null};
 type PaymentMethod='cash'|'yape'|null;
 type PaymentChange={id:string;previous:PaymentMethod;next:PaymentMethod;reason:string;changed_at:string;actor:string};
 type ReturnedProduct={productId:string;quantity:number};
 type SaleReversal={reason:string;returned:ReturnedProduct[];reversed_at:string;actor:string};
-type Sale={id:string;total_cents:string;payment_method:PaymentMethod;created_at:string;status:string;seller:string;lines:{product_id:string;name:string;quantity:number;unit_price_cents:number}[]|null;payment_changes:PaymentChange[];reversal:SaleReversal|null};
+type Sale={id:string;total_cents:string;payment_method:PaymentMethod;created_at:string;status:string;seller:string;attended_by:string|null;voidable:boolean;lines:{product_id:string;name:string;quantity:number;unit_price_cents:number}[]|null;payment_changes:PaymentChange[];reversal:SaleReversal|null};
 type SendSaleAction=(path:string,body:unknown)=>Promise<void>;
 type PaymentTotal={sales:number;cents:string};
 type DailySales={date:string;total:PaymentTotal;cash:PaymentTotal;yape:PaymentTotal;unspecified:PaymentTotal};
@@ -28,7 +29,7 @@ function Action({href,title,description,icon:Icon}:{href:string;title:string;des
 }
 export function OwnerPurchases({products}:{products:Product[]}){
  const buy=purchases(products);
- return <div className="simple-page"><div className="simple-heading"><div><h2>¿Qué hay que comprar?</h2><p>Productos que llegaron a la cantidad mínima configurada.</p></div><Link href="/admin/recepcion" className="primary"><Truck size={19}/> Registrar llegada</Link></div><section className="panel simple-panel"><h2>Lista de compras pendientes ({buy.length})</h2>{buy.length===0&&<p className="empty">No hay productos registrados bajo el mínimo.</p>}{buy.map(p=><Link key={p.id} href={productHref(p)} className="simple-list-row"><span className="simple-icon warn"><Package size={22}/></span><span><strong>{p.name}</strong><small>Quedan {units(p)} · mínimo {p.min_stock}</small></span><span className="simple-state buy">Comprar pronto</span><ChevronRight size={17}/></Link>)}<p className="muted small">La lista no estima cantidades faltantes de productos sin verificar ni genera pedidos a proveedores.</p></section></div>;
+ return <div className="simple-page"><div className="simple-heading"><div><h2>¿Qué hay que comprar?</h2><p>Productos en la cantidad mínima, o que los trabajadores avisaron que quedan pocos.</p></div><Link href="/admin/recepcion" className="primary"><Truck size={19}/> Registrar llegada</Link></div><section className="panel simple-panel"><h2>Lista de compras pendientes ({buy.length})</h2>{buy.length===0&&<p className="empty">No hay productos por comprar.</p>}{buy.map(p=><Link key={p.id} href={productHref(p)} className="simple-list-row"><span className="simple-icon warn"><Package size={22}/></span><span><strong>{p.name}</strong><small>{stockState(p)==='check'?'Cantidad por verificar':'Quedan '+units(p)} · mínimo {p.min_stock}</small></span><span className="simple-state buy">{p.low_at?'Avisaron que queda poco':'Comprar pronto'}</span><ChevronRight size={17}/></Link>)}<p className="muted small">La lista no estima cantidades faltantes de productos sin verificar ni genera pedidos a proveedores.</p></section></div>;
 }
 const stockForms={
  receipt:{title:'¿Cuánto llegó?',help:'Confirma únicamente los productos que ya llegaron.',reasonLabel:''},
@@ -60,7 +61,7 @@ export function OwnerInventory({products,area,busy,send}:{products:Product[];are
   else void send('inventory/receipts',{lines});
  }
  return <div className="simple-page">
-  <div className="simple-heading"><div><h2>Mi inventario</h2><p>Consulta qué tienes y qué necesitas comprar.</p></div><Link className="primary" href={area==='bodega'?'/admin/catalogo?origen=bodega':'/admin/catalogo'}><Plus size={19}/> Añadir producto</Link></div>
+  <div className="simple-heading"><div><h2>Mi inventario</h2><p>Consulta qué tienes y qué necesitas comprar.</p></div><Link className="primary" href={area==='bodega'?'/admin/registrar':'/admin/catalogo'}><Plus size={19}/> Añadir producto</Link></div>
   <div className="simple-tabs" aria-label="Elegir inventario"><Link href="/admin/inventario/bodega" className={area==='bodega'?'active':''} aria-current={area==='bodega'?'page':undefined}><ShoppingCart size={23}/><span><strong>Bodega</strong><small>Productos para vender</small></span></Link><Link href="/admin/inventario/taller" className={area==='taller'?'active':''} aria-current={area==='taller'?'page':undefined}><Wheat size={23}/><span><strong>Taller</strong><small>Insumos para preparar</small></span></Link></div>
   <p className="simple-help">{area==='taller'?'Los sacos, cajas y paquetes se descuentan al terminarse por completo. No indica los kilos restantes.':'Si no se anotó toda la producción de pan y pasteles, hay que verificar la cantidad con un conteo.'}</p>
   <div className="simple-controls"><label className="search"><Search size={20}/><input value={query} onChange={e=>setQuery(e.target.value)} placeholder="Buscar un producto" aria-label="Buscar un producto"/></label><div className="simple-filter" aria-label="Filtrar productos">{[['all','Todos'],['buy','Por comprar'],['check','Por verificar']].map(([id,name])=><button key={id} type="button" className={filter===id?'active':''} aria-pressed={filter===id} onClick={()=>setFilter(id)}>{name}</button>)}</div></div>
@@ -90,9 +91,9 @@ function SalePaymentEditor({sale,busy,send}:{sale:Sale;busy:boolean;send:SendSal
   const data=new FormData(e.currentTarget);
   const next=data.get('payment');
   const reason=String(data.get('reason')??'').trim();
-  if(!reason||(next!=='cash'&&next!=='yape'&&next!=='unspecified'))return;
+  if(!reason||(next!=='cash'&&next!=='yape'))return;
   void send('sales/'+sale.id+'/payment-method',{
-   paymentMethod:next==='unspecified'?null:next,expectedPaymentMethod:sale.payment_method,reason
+   paymentMethod:next,expectedPaymentMethod:sale.payment_method,reason
   });
  }
  return <details className="sale-payment-editor">
@@ -100,7 +101,7 @@ function SalePaymentEditor({sale,busy,send}:{sale:Sale;busy:boolean;send:SendSal
   <form onSubmit={save}>
    <label>Nuevo medio de pago<select name="payment" required defaultValue="" disabled={busy}>
     <option value="">Seleccionar</option>
-    {Object.entries(paymentLabels).filter(([key])=>key!==(sale.payment_method??'unspecified')).map(([key,label])=><option key={key} value={key}>{label}</option>)}
+    {Object.entries(paymentLabels).filter(([key])=>key!=='unspecified'&&key!==sale.payment_method).map(([key,label])=><option key={key} value={key}>{label}</option>)}
    </select></label>
    <label>Motivo de la corrección<input name="reason" required maxLength={300} disabled={busy}/></label>
    <button className="primary" disabled={busy}>Guardar corrección</button>
@@ -137,7 +138,7 @@ function SaleReversalForm({sale,busy,send}:{sale:Sale;busy:boolean;send:SendSale
     Unidades aptas de {line.name} (hasta {line.quantity})
     <input name={'return-'+line.product_id} type="number" inputMode="numeric" min="0" max={line.quantity} step="1" defaultValue="0" disabled={busy}/>
    </label>)}
-   <p className="muted small">La venta saldrá del resumen diario. Registra cualquier devolución de dinero por separado.</p>
+   <p className="muted small">La venta saldrá del resumen diario. Si pagaron en efectivo, devuelve el dinero al cliente desde la caja.</p>
    {error&&<p role="alert" className="notice error">{error}</p>}
    <button disabled={busy||!returnMode}>Confirmar anulación</button>
   </form>
@@ -162,7 +163,7 @@ export function SalesHistory({own=false,busy=false,send}:{own?:boolean;busy?:boo
  },[own]);
  return <section className="panel simple-panel">
   <h2>{own?'Mis últimas ventas':'Últimas ventas'}</h2>
-  <p className="muted small">{own?'Hasta 50 ventas que registraste.':'Hasta 50 registros recientes, de todos los trabajadores.'}</p>
+  <p className="muted small">{own?'Tus ventas del turno y las recientes. Con la caja abierta, la líder puede anular las suyas.':'Hasta 50 registros recientes, de todos los trabajadores.'}</p>
   {error&&<p role="alert" className="notice error">{error}</p>}
   {sales===null&&!error&&<p className="empty">Cargando ventas…</p>}
   {sales?.length===0&&<p className="empty">Todavía no hay ventas registradas.</p>}
@@ -173,6 +174,7 @@ export function SalesHistory({own=false,busy=false,send}:{own?:boolean;busy?:boo
      <span><strong>{money(s.total_cents)}</strong><small>{own?date:s.seller+' · '+date}</small></span>
      <span>{s.status==='reversed'?'Anulada':paymentLabel(s.payment_method)}<ChevronRight size={17} aria-hidden="true"/></span>
     </summary>
+    {s.attended_by&&<p className="muted small">Atendió {s.attended_by} · Cobró {s.seller}</p>}
     <div>{s.lines?.map(line=><p key={line.product_id}>{line.quantity} × {line.name} · {money(line.quantity*line.unit_price_cents)}</p>)}</div>
     {!own&&s.payment_changes.length>0&&<div className="sale-payment-history">
      <h3>Historial del medio de pago</h3>
@@ -190,6 +192,7 @@ export function SalesHistory({own=false,busy=false,send}:{own?:boolean;busy?:boo
       {line.quantity} × {s.lines?.find(sold=>sold.product_id===line.productId)?.name??line.productId}
      </li>)}</ul>:<p>Sin devolución al inventario</p>}
     </div>}
+    {own&&s.voidable&&send&&<SaleReversalForm sale={s} busy={busy} send={send}/>}
     {!own&&s.status==='confirmed'&&send&&<>
      <SalePaymentEditor sale={s} busy={busy} send={send}/>
      <SaleReversalForm sale={s} busy={busy} send={send}/>
@@ -239,9 +242,9 @@ function DailySalesPanel({date,onDateChange}:{date:string;onDateChange:(date:str
  </section>;
 }
 export function OwnerSales({date,onDateChange,busy,send}:{date:string;onDateChange:(date:string)=>void;busy:boolean;send:SendSaleAction}){
- return <div className="simple-page"><div className="simple-heading"><div><h2>Mis ventas</h2><p>Consulta lo que se ha registrado en la tienda.</p></div><Link href="/admin/ventas/nueva" className="primary"><Plus size={19}/> Registrar venta</Link></div><DailySalesPanel date={date} onDateChange={onDateChange}/>
+ return <div className="simple-page"><div className="simple-heading"><div><h2>Mis ventas</h2><p>Consulta lo que se ha registrado en la tienda.</p></div></div><DailySalesPanel date={date} onDateChange={onDateChange}/><CashSessions busy={busy} send={send}/>
  <SalesHistory busy={busy} send={send}/><Action href="/admin/reportes" title="Ver reportes" description="Tendencia de los últimos siete días" icon={History}/></div>;
 }
-export function OwnerSettings(){return <div className="simple-page"><div className="simple-actions"><Action href="/admin/anuncios" title="Anuncios por correo" description="Redactar y revisar correos de prueba" icon={Mail}/><Action href="/admin/usuarios" title="Trabajadores" description="Crear y administrar accesos" icon={Users}/><Action href="/admin/catalogo" title="Productos y precios" description="Añadir artículos y actualizar precios" icon={Settings}/><Action href="/admin/conciliacion" title="Revisar cantidades" description="Registrar un conteo y corregir diferencias" icon={ClipboardList}/><Action href="/admin/historial" title="Entradas y salidas" description="Revisar el historial de cambios" icon={History}/></div></div>;}
+export function OwnerSettings(){return <div className="simple-page"><div className="simple-actions"><Action href="/admin/anuncios" title="Anuncios por correo" description="Redactar y revisar correos de prueba" icon={Mail}/><Action href="/admin/correos" title="Correos de las cuentas" description="Registrar y confirmar correos para recuperar contraseñas" icon={Mail}/><Action href="/admin/usuarios" title="Trabajadores" description="Crear y administrar accesos" icon={Users}/><Action href="/admin/catalogo" title="Productos y precios" description="Añadir artículos y actualizar precios" icon={Settings}/><Action href="/admin/conciliacion" title="Revisar cantidades" description="Registrar un conteo y corregir diferencias" icon={ClipboardList}/><Action href="/admin/historial" title="Entradas y salidas" description="Revisar el historial de cambios" icon={History}/></div></div>;}
 const mobileItems:{id:string;name:string;href:string;icon:LucideIcon}[]=[{id:'inicio',name:'Inicio',href:'/admin',icon:House},{id:'inventario',name:'Inventario',href:'/admin/inventario',icon:Package},{id:'ventas',name:'Ventas',href:'/admin/ventas',icon:ShoppingCart},{id:'produccion',name:'Producción',href:'/admin/produccion',icon:Wheat}];
-export function OwnerMobileNav({active,onMore}:{active:string;onMore:()=>void}){return <nav className="owner-bottom-nav" aria-label="Accesos rápidos">{mobileItems.map(({id,name,href,icon:Icon})=><Link key={id} href={href} className={active===id?'active':''} aria-current={active===id?'page':undefined}><Icon size={22}/><span>{name}</span></Link>)}<button type="button" onClick={onMore} className={active==='configuracion'||active==='reportes'?'active':''}><Menu size={22}/><span>Más</span></button></nav>;}
+export function OwnerMobileNav({active,onMore}:{active:string;onMore:()=>void}){return <nav className="owner-bottom-nav" aria-label="Accesos rápidos">{mobileItems.map(({id,name,href,icon:Icon})=><Link key={id} href={href} className={active===id?'active':''} aria-current={active===id?'page':undefined}><Icon size={22}/><span>{name}</span></Link>)}<button type="button" onClick={onMore} className={['configuracion','reportes','registrar'].includes(active)?'active':''}><Menu size={22}/><span>Más</span></button></nav>;}

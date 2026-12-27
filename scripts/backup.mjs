@@ -5,6 +5,7 @@ import {mkdtemp,realpath,rename,rm,rmdir} from 'node:fs/promises';
 import {isAbsolute,join,relative,sep} from 'node:path';
 import {pipeline} from 'node:stream/promises';
 import {fileURLToPath} from 'node:url';
+import {adminUrl} from './app-role.mjs';
 
 async function completed(child,program){
  const [code,signal]=await once(child,'close');
@@ -12,7 +13,7 @@ async function completed(child,program){
 }
 
 async function backup(){
- const {DATABASE_URL,BACKUP_DIR,BACKUP_AGE_RECIPIENT,OWNER_MFA_SECRETS,DEMO_PASSWORD,...childEnv}=process.env;
+ const {DATABASE_URL,DATABASE_ADMIN_URL,BACKUP_DIR,BACKUP_AGE_RECIPIENT,OWNER_MFA_SECRETS,DEMO_PASSWORD,...childEnv}=process.env;
  if(!DATABASE_URL)throw Error('Configura DATABASE_URL.');
  if(!BACKUP_DIR||!isAbsolute(BACKUP_DIR))throw Error('Configura BACKUP_DIR con una ruta absoluta existente.');
  if(!/^age1[0-9a-z]{58}$/.test(BACKUP_AGE_RECIPIENT??''))throw Error('Configura BACKUP_AGE_RECIPIENT con una clave pública age X25519.');
@@ -20,7 +21,7 @@ async function backup(){
  const project=await realpath(fileURLToPath(new URL('../',import.meta.url)));
  const inside=relative(project,destination);
  if(!inside||(!isAbsolute(inside)&&inside!=='..'&&!inside.startsWith('..'+sep)))throw Error('Usa un destino fuera del repositorio.');
- const database=new URL(DATABASE_URL);
+ const database=new URL(adminUrl(process.env));
  if(!['postgresql:','postgres:'].includes(database.protocol)||database.searchParams.has('password'))throw Error('Usa una URL PostgreSQL con la contraseña en el componente de credenciales.');
  const password=decodeURIComponent(database.password);
  database.password='';

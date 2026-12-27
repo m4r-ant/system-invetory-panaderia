@@ -1,7 +1,7 @@
 import type {PoolClient} from 'pg';
 import {db} from './db';
 import {digest,type User} from './auth';
-import {lineTotal,nextStock,lowStock,localDate} from './rules.mjs';
+import {lineTotal,nextStock,lowStock,localDate,addDays} from './rules.mjs';
 import {productionAreas} from './production-view.mjs';
 export class DomainError extends Error{constructor(public status:number,public code:string,message:string){super(message);}}
 export const fail=(status:number,code:string,message:string):never=>{throw new DomainError(status,code,message);};
@@ -11,8 +11,9 @@ export const isOwner=(u:User)=>{if(u.role!=='owner')fail(403,'FORBIDDEN','No tie
 export const inArea=(u:User,p:{areas:string[]})=>u.role==='owner'||p.areas.some(a=>u.areas.includes(a));
 export const uuid=(x:unknown):x is string=>typeof x==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(x);
 export const quantity=(x:unknown,zero=false)=>typeof x==='number'&&Number.isSafeInteger(x)&&x>=(zero?0:1)&&x<=100000;
-const reasonText=(x:unknown):x is string=>typeof x==='string'&&x.trim().length>0&&x.trim().length<=300;
+export const reasonText=(x:unknown):x is string=>typeof x==='string'&&x.trim().length>0&&x.trim().length<=300;
 export const isPaymentMethod=(x:unknown):x is 'cash'|'yape'|null=>x===null||x==='cash'||x==='yape';
+export const isSalePayment=(x:unknown):x is 'cash'|'yape'=>x==='cash'||x==='yape';
 export const validDate=(x:unknown)=>typeof x==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(x)&&!Number.isNaN(Date.parse(x))&&new Date(x).toISOString().slice(0,10)===x;
 export const validShift=(x:unknown)=>x==='day'||x==='night';
 export type Line={productId:string;quantity:number;expectedUnitPriceCents?:number};
@@ -46,14 +47,14 @@ export async function audit(c:PoolClient,u:User,action:string,id:string,metadata
  await c.query('INSERT INTO audit_events(actor_id,action,entity_id,metadata) VALUES($1,$2,$3,$4)',[u.id,action,id,JSON.stringify(metadata)]);
 }
 type Product={id:string;name:string;kind:string;areas:string[];sellable:boolean;active:boolean;min_stock:number;quantity:string;confidence:string;cents:number|null};
-async function lockProducts(c:PoolClient,lines:Line[]){
+export async function lockProducts(c:PoolClient,lines:Line[]){
  const r=await c.query('SELECT p.*,b.quantity,b.confidence FROM products p JOIN stock_balances b ON b.product_id=p.id WHERE p.id=ANY($1::uuid[]) ORDER BY p.id FOR UPDATE OF p,b',[lines.map(l=>l.productId)]);
  const prices=await c.query('SELECT product_id,cents FROM product_prices WHERE product_id=ANY($1::uuid[]) AND effective_to IS NULL',[lines.map(l=>l.productId)]);
  const priceMap=new Map(prices.rows.map(p=>[p.product_id,p.cents])); for(const p of r.rows)p.cents=priceMap.get(p.id)??null;
  if(r.rows.length!==lines.length)fail(404,'PRODUCT_NOT_FOUND','Producto no encontrado.');
  return new Map<string,Product>(r.rows.map(p=>[p.id,p]));
 }
-async function move(c:PoolClient,u:User,type:string,lines:Line[],products:Map<string,Product>,direction:1|-1,date=localDate(),reference?:{reason:string;reversalOfId?:string}){
+export async function move(c:PoolClient,u:User,type:string,lines:Line[],products:Map<string,Product>,direction:1|-1,date=localDate(),reference?:{reason:string;reversalOfId?:string}){
  const m=(await c.query('INSERT INTO inventory_movements(type,actor_id,operational_date,reason,reversal_of_id) VALUES($1,$2,$3,$4,$5) RETURNING id',
   [type,u.id,date,reference?.reason??null,reference?.reversalOfId??null])).rows[0].id as string;
  const warnings:string[]=[];
@@ -81,28 +82,59 @@ export async function inventory(c:PoolClient,u:User,type:'receipt'|'depletion'|'
  const lines=linesOf(body.lines),products=await lockProducts(c,lines);
  if(type==='depletion')for(const p of products.values())assert(p.kind==='ingredient','Solo se registran envases de insumos agotados.');
  const reference=typeof reason==='string'?{reason:reason.trim()}:undefined;
+ if(type==='receipt')await c.query('UPDATE low_notices SET resolved_at=now() WHERE product_id=ANY($1::uuid[]) AND resolved_at IS NULL',[lines.map(l=>l.productId)]);
  return move(c,u,type,lines,products,type==='receipt'?1:-1,localDate(),reference);
 }
+type CashSession={id:string;leader_id:string;closed_at:Date|null};
+// Sales and corrections share the lock; closing the register takes it exclusively.
+export async function openSession(c:PoolClient){
+ const {rows:[session]}=await c.query<CashSession>('SELECT id,leader_id,closed_at FROM cash_sessions WHERE closed_at IS NULL FOR SHARE');
+ if(!session)fail(409,'CASH_NOT_OPEN','La caja está cerrada. La vendedora que cobra debe abrirla primero.');
+ return session;
+}
+export async function leadSession(c:PoolClient,u:User){
+ const session=await openSession(c);
+ if(session.leader_id!==u.id)fail(403,'NOT_CASH_LEADER','Solo la líder del turno puede cobrar. Envía el pedido a la caja.');
+ return session;
+}
+export async function lockSaleSession(c:PoolClient,id:string|null){
+ if(!id)return null;
+ return (await c.query<CashSession>('SELECT id,leader_id,closed_at FROM cash_sessions WHERE id=$1 FOR SHARE',[id])).rows[0];
+}
 export async function sell(c:PoolClient,u:User,body:any){
- if(!['owner','seller'].includes(u.role))fail(403,'FORBIDDEN','No tienes permiso.');
- const lines=linesOf(body.lines),products=await lockProducts(c,lines);
- assert(isPaymentMethod(body.paymentMethod??null),'Medio inválido.');
+ if(u.role!=='seller')fail(403,'FORBIDDEN','Solo los vendedores registran ventas.');
+ const lines=linesOf(body.lines),session=await leadSession(c,u);
+ return recordSale(c,u,session.id,lines,body.paymentMethod);
+}
+export async function recordSale(c:PoolClient,u:User,sessionId:string,lines:Line[],paymentMethod:unknown,attendedBy:string|null=null){
+ assert(isSalePayment(paymentMethod),'Elige si pagan en efectivo o con Yape.');
+ const products=await lockProducts(c,lines);
  let total=0;
  for(const l of lines){const p=products.get(l.productId)!;assert(p.sellable&&p.cents!==null,'Artículo no vendible.');
- if(l.expectedUnitPriceCents!==p.cents)fail(409,'PRICE_CHANGED','Cambió el precio de '+p.name+'. Actualiza el carrito.');
+ if(l.expectedUnitPriceCents!==p.cents)fail(409,'PRICE_CHANGED','Cambió el precio de '+p.name+'. '+(attendedBy?'Cancela el pedido y pide que lo envíen otra vez.':'Actualiza el carrito.'));
  total+=lineTotal(p.cents!,l.quantity);}
  const m=await move(c,u,'sale',lines,products,-1);
- const sale=(await c.query('INSERT INTO sales(seller_id,movement_id,total_cents,payment_method) VALUES($1,$2,$3,$4) RETURNING id',[u.id,m.movementId,total,body.paymentMethod??null])).rows[0].id;
- for(const l of lines)await c.query('INSERT INTO sale_lines VALUES($1,$2,$3,$4)',[sale,l.productId,l.quantity,products.get(l.productId)!.cents]);
- return {id:sale,totalCents:total,...m};
+ const sale=(await c.query('INSERT INTO sales(seller_id,movement_id,total_cents,payment_method,cash_session_id,attended_by) VALUES($1,$2,$3,$4,$5,$6) RETURNING id',[u.id,m.movementId,total,paymentMethod,sessionId,attendedBy])).rows[0].id;
+ const warnings:string[]=[];
+ for(const l of lines){
+  const p=products.get(l.productId)!;
+  await c.query('INSERT INTO sale_lines VALUES($1,$2,$3,$4)',[sale,p.id,l.quantity,p.cents]);
+  const missing=l.quantity-Math.max(0,Math.min(l.quantity,Number(p.quantity)));
+  if(!missing)continue;
+  await c.query('INSERT INTO stock_notices(sale_id,product_id,missing) VALUES($1,$2,$3)',[sale,p.id,missing]);
+  warnings.push(p.name+': no había stock registrado, se avisó al dueño.');
+ }
+ return {id:sale,totalCents:total,movementId:m.movementId,warnings};
 }
 export async function reverseSale(c:PoolClient,u:User,id:string,body:{reason?:unknown;returned?:unknown}){
- isOwner(u);
+ if(u.role!=='owner'&&u.role!=='seller')fail(403,'FORBIDDEN','No tienes permiso.');
  if(!uuid(id)||!reasonText(body.reason)||!Array.isArray(body.returned))return fail(400,'INVALID','Indica el motivo y los productos aptos que regresaron.');
  const reason=body.reason.trim();
  const returned=body.returned.length?linesOf(body.returned).map(({productId,quantity})=>({productId,quantity})):[];
- const {rows:[sale]}=await c.query<{status:string;movement_id:string}>('SELECT status,movement_id FROM sales WHERE id=$1 FOR UPDATE',[id]);
+ const {rows:[sale]}=await c.query<{status:string;movement_id:string;cash_session_id:string|null}>('SELECT status,movement_id,cash_session_id FROM sales WHERE id=$1 FOR UPDATE',[id]);
  if(!sale)fail(404,'SALE_NOT_FOUND','Venta no encontrada.');
+ const session=await lockSaleSession(c,sale.cash_session_id);
+ if(u.role==='seller'&&(!session||session.closed_at||session.leader_id!==u.id))fail(403,'FORBIDDEN','Solo la líder puede anular ventas de su turno, mientras la caja está abierta.');
  if(sale.status!=='confirmed')fail(409,'SALE_NOT_CONFIRMED','La venta ya fue anulada.');
  let movement:{movementId:string;warnings:string[]}|null=null;
  if(returned.length){
@@ -127,19 +159,28 @@ export async function plan(c:PoolClient,u:User,b:any){
  assert(productionAreas(p.get(b.productId)!.areas).length>0,'Asigna el producto a Panadería o Pastelería en Productos y precios antes de enviar el pedido.');
  const prev=await c.query('UPDATE production_plans SET active=false WHERE product_id=$1 AND operational_date=$2 AND shift=$3 AND active RETURNING id',[b.productId,b.date,b.shift]);
  const r=await c.query('INSERT INTO production_plans(product_id,created_by,operational_date,shift,target,supersedes_id) VALUES($1,$2,$3,$4,$5,$6) RETURNING id',[b.productId,u.id,b.date,b.shift,b.target,prev.rows[0]?.id??null]);
- return {id:r.rows[0].id};
+ return {id:r.rows[0].id as string,replaced:!!prev.rowCount};
 }
 export async function reportProduction(c:PoolClient,u:User,b:any){
  if(!production(u))fail(403,'FORBIDDEN','No tienes permiso.');
- assert(uuid(b.productId)&&quantity(b.actual,true)&&validDate(b.date)&&validShift(b.shift),'Registro inválido.');
- const lines=[{productId:b.productId,quantity:b.actual}],products=await lockProducts(c,lines),p=products.get(b.productId)!;
+ // A null amount reports only burnt or spoiled units, which never reach the stock.
+ const wasted=b.wasted??0,wasteReason=wasted?b.wasteReason:null;
+ assert(uuid(b.productId)&&quantity(wasted,true)&&(quantity(b.actual,true)||(b.actual===null&&wasted>0))&&validDate(b.date)&&validShift(b.shift),'Registro inválido.');
+ assert(!wasted||reasonText(wasteReason),'Indica por qué se quemó o malogró.');
+ const lines=[{productId:b.productId,quantity:b.actual??0}],products=await lockProducts(c,lines),p=products.get(b.productId)!;
  assert(p.kind==='finished'&&p.active&&(u.role==='owner'||productionAreas(p.areas).some(a=>productionAreas(u.areas).includes(a))),'Producto elaborado autorizado requerido.');
- // First slice only allows current operational date; late reports need reconciliation workflow.
- if(b.date!==localDate())fail(409,'LATE_RECORD','Registro histórico requiere revisión del administrador.');
- const count=(await c.query('SELECT max(created_at) AS at FROM stock_counts WHERE product_id=$1 AND (created_at AT TIME ZONE \'America/Lima\')::date=$2',[b.productId,b.date])).rows[0].at;
- if(b.actual>0&&count&&b.afterCount!==true)fail(409,'COUNT_CUTOFF','Existe un conteo de hoy. Confirma únicamente producción elaborada después de ese conteo; si fue anterior, solicita revisión.');
+ // Yesterday stays open because a night shift can end after midnight. There are no fixed hours.
+ const today=localDate();
+ if(b.date!==today&&b.date!==addDays(today,-1))fail(409,'LATE_RECORD','Solo se puede anotar lo preparado hoy o ayer.');
+ // What is sold in the shop enters the stock when a seller confirms the delivery.
+ const needsReceipt=b.actual>0&&p.sellable,direct=b.actual>0&&!p.sellable;
+ if(direct&&b.afterCount!==true){
+  const count=await c.query("SELECT 1 FROM stock_counts WHERE product_id=$1 AND (created_at AT TIME ZONE 'America/Lima')::date>=$2 LIMIT 1",[b.productId,b.date]);
+  if(count.rowCount)fail(409,'COUNT_CUTOFF','Este producto se contó en esa fecha o después. Confirma únicamente lo elaborado después del conteo; si fue anterior, solicita revisión.');
+ }
  if(b.planId!=null){assert(uuid(b.planId),'Plan inválido');const found=await c.query('SELECT id FROM production_plans WHERE id=$1 AND product_id=$2 AND operational_date=$3 AND shift=$4',[b.planId,b.productId,b.date,b.shift]);assert(found.rowCount,'El plan no coincide.');}
- const m=b.actual>0?await move(c,u,'production',lines,products,1,b.date):null;
- const r=await c.query('INSERT INTO production_records(product_id,actor_id,plan_id,actual,operational_date,shift,movement_id) VALUES($1,$2,$3,$4,$5,$6,$7) RETURNING id',[b.productId,u.id,b.planId??null,b.actual,b.date,b.shift,m?.movementId??null]);
- return {id:r.rows[0].id,warnings:m?.warnings??[]};
+ const m=direct?await move(c,u,'production',lines,products,1,b.date):null;
+ const r=await c.query('INSERT INTO production_records(product_id,actor_id,plan_id,actual,operational_date,shift,movement_id,wasted,waste_reason,needs_receipt) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING id',
+  [b.productId,u.id,b.planId??null,b.actual,b.date,b.shift,m?.movementId??null,wasted,wasteReason?.trim()??null,needsReceipt]);
+ return {id:r.rows[0].id as string,needsReceipt,warnings:m?.warnings??[]};
 }

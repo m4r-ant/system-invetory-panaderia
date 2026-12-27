@@ -29,13 +29,30 @@ export async function session():Promise<User|null>{
  }
  return {id,username,display_name,role,areas};
 }
+export type Account=User&{password_hash:string};
+// People may type their username or the email registered for their account. Usernames never contain @.
+export async function accountName(typed:string){
+ const name=typed.trim().toLowerCase();
+ if(!name.includes('@'))return name;
+ return (await db.query<{username:string}>('SELECT username FROM users WHERE email=$1 AND active',[name])).rows[0]?.username??name;
+}
+const attemptKey="encode(sha256(convert_to($1,'UTF8')),'hex')";
+export async function tooManyAttempts(name:string){
+ const {rows}=await db.query('INSERT INTO login_attempts(username_key,attempts,window_start) VALUES('+attemptKey+",1,now()) ON CONFLICT(username_key) DO UPDATE SET attempts=CASE WHEN login_attempts.window_start<now()-interval '15 minutes' THEN 1 ELSE LEAST(login_attempts.attempts+1,1000) END,window_start=CASE WHEN login_attempts.window_start<now()-interval '15 minutes' THEN now() ELSE login_attempts.window_start END RETURNING attempts",[name]);
+ return rows[0].attempts>10;
+}
+export const clearAttempts=(name:string)=>db.query('DELETE FROM login_attempts WHERE username_key='+attemptKey,[name]);
 export async function login(username:string,password:string,otp:unknown){
- const r=await db.query('SELECT * FROM users WHERE username=$1 AND active',[username]);
+ const r=await db.query<Account>('SELECT * FROM users WHERE username=$1 AND active',[username]);
  const u=r.rows[0];
  if(!u){scryptSync(password,'universal-dummy-salt',64);return null;}
  if(!verifyPassword(password,u.password_hash))return null;
+ return startSession(u,otp);
+}
+// The caller has already proved who this is. Owners still need their second factor.
+export async function startSession(u:Account,otp:unknown){
  const token=randomBytes(32).toString('hex');
- const mfa=u.role==='owner'?ownerMfa(username):null;
+ const mfa=u.role==='owner'?ownerMfa(u.username):null;
  if(mfa?.required){
   if(!mfa.secret)return 'mfa_unconfigured';
   if(otp===undefined||otp==='')return 'mfa_required';

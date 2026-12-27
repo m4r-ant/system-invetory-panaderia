@@ -2,6 +2,7 @@ import {createHash} from 'node:crypto';
 import {readFile,readdir} from 'node:fs/promises';
 import {pathToFileURL} from 'node:url';
 import pg from 'pg';
+import {adminUrl,refreshAppGrants} from './app-role.mjs';
 
 const migrationDirectory=new URL('../db/',import.meta.url);
 
@@ -67,11 +68,12 @@ export async function migrate(pool){
 }
 
 if(process.argv[1]&&pathToFileURL(process.argv[1]).href===import.meta.url){
- const connectionString=process.env.DATABASE_URL;
+ const connectionString=adminUrl(process.env);
  if(!connectionString)throw Error('Configura DATABASE_URL antes de ejecutar las migraciones.');
  const pool=new pg.Pool({connectionString});
  try{
   const applied=await migrate(pool);
+  await refreshAppGrants(pool,process.env);
   console.log(applied.length?'Migraciones aplicadas: '+applied.join(', '):'No hay migraciones pendientes.');
  }catch(error){
   console.error(error.message);

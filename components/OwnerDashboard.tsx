@@ -58,7 +58,7 @@ export default function OwnerDashboard({summary,products,plans,today}:{
  const verify=products.filter(product=>stockState(product)==='check').length;
  const pending=plans.filter(plan=>plan.actual===null||Number(plan.actual)<plan.target).length;
  const metrics=[
-  {title:'Productos por comprar',value:buy.length,detail:'En el mínimo o por debajo',href:'/admin/alertas',Icon:ShoppingBasket,tone:'amber'},
+  {title:'Productos por comprar',value:buy.length,detail:'En el mínimo o con aviso',href:'/admin/alertas',Icon:ShoppingBasket,tone:'amber'},
   {title:'Pedidos de producción',value:plans.length,detail:pending===1?'1 pedido pendiente':pending+' pedidos pendientes',href:'/admin/produccion',Icon:Wheat,tone:'brand'},
   {title:'Saldos por verificar',value:verify,detail:'Productos que necesitan conteo',href:'/admin/conciliacion',Icon:ClipboardCheck,tone:'soft'},
  ];
@@ -75,7 +75,7 @@ export default function OwnerDashboard({summary,products,plans,today}:{
     <h2>Panel de operaciones</h2>
     {today&&<p><CalendarDays size={15} aria-hidden="true"/><time dateTime={today}>{dateLabel.format(calendarDay(today))}</time></p>}
    </div>
-   <Link className="primary" href="/admin/ventas/nueva"><Plus size={18} aria-hidden="true"/> Registrar venta</Link>
+   <Link className="primary" href="/admin/registrar"><Plus size={18} aria-hidden="true"/> Registrar producto</Link>
   </header>
   <div className="owner-dashboard-lead">
    <section className="owner-sales-card" aria-labelledby="sales-today-title">
@@ -101,10 +101,10 @@ export default function OwnerDashboard({summary,products,plans,today}:{
   <div className="owner-dashboard-lower">
    <section className="panel dash-purchase">
     <header className="dash-panel-heading">
-     <div><h3>Lista de compras</h3><p>Existencias en el mínimo o por debajo</p></div>
+     <div><h3>Lista de compras</h3><p>En el mínimo, o con aviso de que queda poco</p></div>
      <Link className="dash-text-link" href="/admin/alertas">Ver lista <ArrowUpRight size={15} aria-hidden="true"/></Link>
     </header>
-    {buy.length===0?<p className="dash-empty">No hay productos registrados en el mínimo o por debajo.</p>:<ul className="dash-stock-list">
+    {buy.length===0?<p className="dash-empty">No hay productos por comprar.</p>:<ul className="dash-stock-list">
      {buy.slice(0,4).map(product=><li key={product.id}>
       <Link href={'/admin/inventario/'+(product.kind==='ingredient'?'taller':'bodega')+'?producto='+encodeURIComponent(product.id)}>
        <span className="dash-icon" aria-hidden="true"><AlertTriangle size={17}/></span>

@@ -9,10 +9,11 @@ import {basename,dirname,join} from 'node:path';
 import {setTimeout as delay} from 'node:timers/promises';
 import {promisify} from 'node:util';
 import pg from 'pg';
+import {adminUrl} from '../scripts/app-role.mjs';
 
 const exec=promisify(execFile);
 if(!process.env.DATABASE_URL)throw Error('Configura DATABASE_URL para el servidor PostgreSQL local.');
-const source=new URL(process.env.DATABASE_URL);
+const source=new URL(adminUrl(process.env));
 if(!['postgres:','postgresql:'].includes(source.protocol)||!['127.0.0.1','localhost','[::1]'].includes(source.hostname)){
  throw Error('Usa un servidor PostgreSQL local para las pruebas de seguridad.');
 }
@@ -55,7 +56,7 @@ async function waitForLogin(base){
 try{
  await admin.connect();
  const testDb=await database('source');
- const env={...process.env,DATABASE_URL:testDb.href,NEXT_TELEMETRY_DISABLED:'1'};
+ const env={...process.env,DATABASE_URL:testDb.href,DATABASE_ADMIN_URL:'',NEXT_TELEMETRY_DISABLED:'1'};
  await exec(process.execPath,['scripts/seed.mjs'],{env:{...env,NODE_ENV:'development',DEMO_PASSWORD:password}});
  const socket=createServer();
  await new Promise((resolve,reject)=>socket.once('error',reject).listen(0,'127.0.0.1',resolve));
